@@ -1037,6 +1037,26 @@ async function testNoNetidRequiresAReasonBeforeItWillPost() {
   dom.window.close();
 }
 
+async function testAPlanWithNoGuestMealsSaysSo() {
+  const { window, dom } = boot({}, (url) => {
+    const scan = alreadyCheckedIn(url);
+    if (scan) return { ...scan, guests: { used: 0, quota: 0, remaining: 0 } };
+    return guestRecorded(url);
+  });
+  const doc = window.document;
+  typeAll(window, "A1B2C3D4");
+  typeKey(window, "Enter");
+  await settle();
+  check("a plan with no guest meals says so rather than '0 of 0'",
+    doc.getElementById("guestQuota").textContent ===
+      "This meal plan does not include guest meals.",
+    `quota read ${JSON.stringify(doc.getElementById("guestQuota").textContent)}`);
+  check("and asks for a staff override from the start",
+    !doc.getElementById("guestOverride").hidden &&
+      doc.getElementById("guestOverrideNote").textContent === "No guest meals on this meal plan.");
+  dom.window.close();
+}
+
 async function testExemptGuestsCanSkipNetidAndQuotaOverride() {
   for (const selected of [["guestIsFamily"], ["guestIsProfessor"], ["guestIsFamily", "guestIsProfessor"]]) {
     const { window, calls, dom } = boot({}, (url) => {
@@ -1473,6 +1493,7 @@ await testGuestSubmitRefusesAnIncompleteGuest();
 await testNoNetidBoxSwapsTheFieldForAReason();
 await testNoNetidRequiresAReasonBeforeItWillPost();
 await testTheNoNetidTickDoesNotOutliveTheGuest();
+await testAPlanWithNoGuestMealsSaysSo();
 await testExemptGuestsCanSkipNetidAndQuotaOverride();
 await testCancellingThePopupReturnsToIdleWithNothingLeftBehind();
 await testAlumniButtonOpensThePopup();

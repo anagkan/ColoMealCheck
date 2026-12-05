@@ -54,7 +54,9 @@ the meal week, and the monthly guest allowance.
 The sophomore plan is two weekly allowances rather than one: 5 breakfasts, plus 5
 other meals (lunch, dinner, or brunch). The two never borrow from each other, so a
 sixth lunch or dinner is an overage even if breakfasts are left. Any meal period
-named "Breakfast" counts as a breakfast.
+named "Breakfast" counts as a breakfast. Sophomores have no guest meals: hosting a
+guest needs a staff override, except for family and professor guests, which never
+use a guest meal on any plan.
 
 | Rule | Behavior |
 | --- | --- |

@@ -22,6 +22,10 @@ DEFAULTS: dict[str, tuple[str, str]] = {
         "5",
         "Weekly lunches, dinners and brunches on the sophomore plan.",
     ),
+    "plan_sophomore_guest_meals": (
+        "0",
+        "Guest meals a sophomore may host per calendar month.",
+    ),
     "result_screen_seconds": ("6", "How long the kiosk shows a check-in result."),
     "undo_window_seconds": ("60", "How long after a check-in the kiosk offers Undo."),
 }
@@ -36,6 +40,7 @@ class ClubConfig:
     plan_rca_paa_meals: int
     plan_sophomore_breakfasts: int
     plan_sophomore_other_meals: int
+    plan_sophomore_guest_meals: int
     result_screen_seconds: int
     undo_window_seconds: int
 
@@ -55,6 +60,12 @@ class ClubConfig:
         if plan_type == PlanType.SOPHOMORE.value:
             return self.plan_sophomore_breakfasts + self.plan_sophomore_other_meals
         return None
+
+    def guest_quota_for(self, plan_type: str) -> int:
+        """Guest meals a member on `plan_type` may host per calendar month."""
+        if plan_type == PlanType.SOPHOMORE.value:
+            return self.plan_sophomore_guest_meals
+        return self.guest_meals_per_month
 
     def breakfast_allotment_for(self, plan_type: str) -> int | None:
         """Breakfasts held in their own bucket, or None on a single-bucket plan.
@@ -85,6 +96,7 @@ def load_config(db: Session) -> ClubConfig:
         plan_rca_paa_meals=as_int("plan_rca_paa_meals"),
         plan_sophomore_breakfasts=as_int("plan_sophomore_breakfasts"),
         plan_sophomore_other_meals=as_int("plan_sophomore_other_meals"),
+        plan_sophomore_guest_meals=as_int("plan_sophomore_guest_meals"),
         result_screen_seconds=as_int("result_screen_seconds"),
         undo_window_seconds=as_int("undo_window_seconds"),
     )

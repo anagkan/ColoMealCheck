@@ -39,10 +39,15 @@
   </div>
   <div class="tile">
     <span class="tile-label">Guest meals</span>
+    {% if guests.quota == 0 %}
+    <span class="tile-value {% if guests.used %}over{% endif %}">{{ guests.used }}</span>
+    <span class="tile-sub">None on this plan · {{ month_start.strftime('%B %Y') }}</span>
+    {% else %}
     <span class="tile-value {% if guests.exhausted %}over{% endif %}">
       {{ guests.used }} / {{ guests.quota }}
     </span>
     <span class="tile-sub">{{ month_start.strftime('%B %Y') }}</span>
+    {% endif %}
   </div>
 </section>
 

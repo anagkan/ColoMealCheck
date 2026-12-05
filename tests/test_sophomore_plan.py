@@ -2,6 +2,7 @@
 
 So many weekday breakfasts, plus so many of everything else (lunch, dinner,
 brunch). Overages are judged per bucket, and — as on every plan — never block.
+And no guest meals: hosting one takes a staff override.
 """
 from __future__ import annotations
 
@@ -9,11 +10,11 @@ from datetime import date, time
 
 import pytest
 
-from app.models import MealPeriod, PlanType
+from app.models import Attendance, AttendanceKind, MealPeriod, PlanType
 from app.services import credentials as credential_service
 from app.services.club_settings import set_value
 from app.services.reports import weekly_usage_report
-from app.services.scan import ScanOutcome, process_scan
+from app.services.scan import ScanOutcome, process_scan, record_guest
 from tests.conftest import eastern
 
 MONDAY = date(2026, 1, 5)
@@ -142,3 +143,55 @@ def test_weekly_report_judges_overage_per_bucket(db, sophomore, config):
     assert row.over_by == 1
     assert row.remaining == 4  # four breakfasts; no other meals left
     assert row.overages == 1
+
+
+GUEST = ("Jess", "Nakamura", "jnakamura")
+
+
+def test_a_sophomore_cannot_host_a_guest_without_an_override(db, sophomore):
+    result = record_guest(db, sophomore, *GUEST, moment=eastern(2026, 1, 5, 18, 0))
+
+    assert result.outcome is ScanOutcome.GUEST_QUOTA_EXCEEDED
+    assert result.guests.quota == 0
+    assert result.message == (
+        "Sam's meal plan does not include guest meals. Staff override required."
+    )
+    assert db.query(Attendance).filter_by(kind=AttendanceKind.GUEST.value).count() == 0
+
+
+def test_staff_can_still_override_for_a_sophomore(db, sophomore):
+    result = record_guest(
+        db, sophomore, *GUEST, moment=eastern(2026, 1, 5, 18, 0),
+        override_by="jo", override_reason="prospective member",
+    )
+
+    assert result.outcome is ScanOutcome.GUEST_RECORDED
+    assert result.attendance.override_by == "jo"
+
+
+@pytest.mark.parametrize("category", ["guest_is_family", "guest_is_professor"])
+def test_family_and_professor_guests_need_no_override(db, sophomore, category):
+    """These never spend a guest meal on any plan, so a plan with none is no bar."""
+    result = record_guest(
+        db, sophomore, "Pat", "Ortiz", moment=eastern(2026, 1, 5, 18, 0), **{category: True}
+    )
+
+    assert result.outcome is ScanOutcome.GUEST_RECORDED
+
+
+def test_sophomore_guest_meals_come_from_their_own_setting(db, sophomore):
+    set_value(db, "plan_sophomore_guest_meals", "1")
+
+    result = record_guest(db, sophomore, *GUEST, moment=eastern(2026, 1, 5, 18, 0))
+
+    assert result.outcome is ScanOutcome.GUEST_RECORDED
+    assert result.guests.quota == 1
+
+
+def test_other_plans_keep_the_club_wide_guest_quota(db, make_member, config):
+    member = make_member(plan_type=PlanType.PLAN_14.value)
+
+    result = record_guest(db, member, *GUEST, moment=eastern(2026, 1, 5, 18, 0))
+
+    assert result.outcome is ScanOutcome.GUEST_RECORDED
+    assert result.guests.quota == config.guest_meals_per_month

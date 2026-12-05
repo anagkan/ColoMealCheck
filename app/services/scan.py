@@ -383,6 +383,9 @@ def record_guest(
             weekly=weekly,
             guests=usage,
             message=(
+                f"{host.first_name}'s meal plan does not include guest meals. "
+                "Staff override required."
+                if usage.quota == 0 else
                 f"{host.first_name} has used all {usage.quota} guest meals this month. "
                 "Staff override required."
             ),
