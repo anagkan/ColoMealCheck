@@ -32,7 +32,7 @@ Use this process when the person is **not already in the meal check system**.
 4. Make sure a 16-character card number appears in the card box.
 5. In Step 3, select **New member**.
 6. Enter the member's first name, last name, 9-digit PUID, NetID, and four-digit class year if known.
-7. Choose the correct meal plan. **Do not assume the plan already shown is correct.** Ask the member or a manager if you are unsure.
+7. Choose the correct meal plan. **Do not assume the plan already shown is correct.** Ask the member or a manager if you are unsure. Sophomores use **Sophomore (5 breakfasts + 5)**.
 8. A photo is optional. To add one, select **Start camera**, have the member face the camera, and select **Take photo**. Use **Retake** if needed.
 9. Review the information for mistakes.
 10. Select **Enroll member** once.
@@ -97,4 +97,4 @@ If this is a replacement TigerCard, the old card will stop working automatically
 
 ---
 
-**Document version:** September 9, 2026
+**Document version:** December 5, 2026

@@ -41,6 +41,8 @@ The easiest method is:
 4. If the guest has no NetID, select **Guest has no NetID** and enter the reason.
 5. Select **Record guest meal**.
 
+Sophomores do not get guest meals. A sophomore's guest needs a staff PIN unless the guest is family or a professor. See section 5.
+
 ### An alumni meal
 
 1. Select **Alumni Meal** at the bottom of the main screen.
@@ -85,6 +87,8 @@ The meal was recorded. The screen may also show how many meals the member has us
 
 The meal was still recorded. The most common reason is that the member is over their weekly meal-plan allowance. **Do not make the member tap again.** Meal-plan overages are handled later by management.
 
+Sophomores have separate counts for breakfasts and for other meals, so a sophomore can be over on lunches and dinners while still having breakfasts left. That is correct.
+
 ### Red: stop and read the words
 
 Red does not always mean the same thing. Read the complete message.
@@ -100,6 +104,8 @@ Red does not always mean the same thing. Read the complete message.
 - Unused meals do not roll into the next week.
 - Guest allowances are separate from the member's own meal plan.
 - Guest allowances start over on the **first day of each month**.
+- **Sophomores** have two weekly counts: 5 breakfasts, and 5 other meals (lunch, dinner, or brunch). The kiosk shows both, for example “3 of 5 breakfasts, 2 of 5 other meals this week.” One cannot be used in place of the other.
+- Sophomores have no guest allowance.
 - The number shown by the kiosk is the current rule. Do not rely on a remembered number if the screen says something different.
 
 # 2. Checking in a member
@@ -181,6 +187,7 @@ The card field should contain 16 characters made from the numbers 0–9 and lett
    - **19 meals**
    - **14 meals**
    - **RCA/PAA (9 meals)**
+   - **Sophomore (5 breakfasts + 5)**
    - **No plan**
 9. In Step 4, add a photo if practical. A photo is helpful at the door but is optional.
 10. Review the information with the member.
@@ -273,6 +280,13 @@ The kiosk will show that the guest quota has been reached and will ask for a sta
 
 Only override the quota if club policy allows it or a manager approves it. Enter a specific reason, not only “approved.” The override is saved in the audit record.
 
+## When a sophomore hosts a guest
+
+Sophomores do not get guest meals. The kiosk will say **This meal plan does not include guest meals** and ask for a staff PIN and a reason.
+
+- If the guest is family or a professor, tick **Family** or **Professor**. No PIN is needed, and the NetID is optional.
+- For any other guest, only override if club policy allows it or a manager approves it, as above.
+
 <div class="page-break"></div>
 
 # 6. Recording an alumni meal
@@ -304,6 +318,8 @@ This means the kiosk saved one or more meals on the Chromebook and is waiting to
 - The queue survives a browser restart or Chromebook restart.
 
 Member search does not work offline. To record a guest while offline, have the host tap their card first, then select **+ Guest**. The kiosk saves the host's card with the guest meal and resolves the name later.
+
+The kiosk cannot ask for a staff PIN while offline. A sophomore's guest saved offline will come back as **scan not recorded** once the connection returns, unless the guest was marked **Family** or **Professor**. Tell a manager so they can approve and enter it.
 
 ## Red “scan not recorded” message
 
@@ -377,5 +393,5 @@ The small percentage in the header shows the Chromebook battery. A lightning sym
 
 ---
 
-**Document version:** September 9, 2026  
+**Document version:** December 5, 2026  
 **System:** Colonial Club Meal Check
