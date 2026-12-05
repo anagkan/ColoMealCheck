@@ -1,5 +1,8 @@
 """The 2-guest-meals-per-calendar-month benefit.
 
+Sophomores have none: their plan has its own quota setting, 0 by default, so a
+sophomore's guest meal needs a staff override like any exhausted quota.
+
 Separate bucket from the weekly allotment in both directions: hosting a guest
 never spends the host's own meals, and a host who is over their weekly
 allotment may still have guest meals available.
@@ -58,5 +61,5 @@ def guest_usage(
         month_start=start,
         month_end=end,
         used=count_guest_meals(db, host.id, start, end),
-        quota=config.guest_meals_per_month,
+        quota=config.guest_quota_for(host.plan_type),
     )

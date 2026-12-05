@@ -593,10 +593,12 @@
     const bits = [];
     if (alumni) bits.push("Alumni");
     if (result.period_name) bits.push(result.period_name);
-    if (result.weekly && result.weekly.allotment !== null) {
-      bits.push(`${result.weekly.used} of ${result.weekly.allotment} this week`);
+    if (result.weekly && result.weekly.summary) {
+      // Composed by the server: a split plan has two counts, not one.
+      bits.push(result.weekly.summary);
     }
-    if (result.guests) {
+    // Nothing to count down on a plan with no guest meals.
+    if (result.guests && result.guests.quota > 0) {
       bits.push(
         `${result.guests.remaining} guest meal${result.guests.remaining === 1 ? "" : "s"} left`
       );
@@ -864,7 +866,14 @@
       el("guestOverride").hidden = true;
       return;
     }
-    quota.textContent = `${guests.used} of ${guests.quota} guest meals used this month.`;
+    // A plan with no guest meals at all (sophomores) is not "used up".
+    const none = guests.quota === 0;
+    quota.textContent = none
+      ? "This meal plan does not include guest meals."
+      : `${guests.used} of ${guests.quota} guest meals used this month.`;
+    el("guestOverrideNote").textContent = none
+      ? "No guest meals on this meal plan."
+      : "Guest meal quota used up for this month.";
     el("guestOverride").hidden = guestIsExempt() || guests.remaining > 0;
   }
 

@@ -295,6 +295,22 @@ class TestScanApi:
         assert body["outcome"] == "checked_in"
         assert body["member"]["full_name"] == "Avery Chen"
 
+    def test_weekly_summary_is_ready_to_print(self, client, member, wide_service):
+        body = client.post("/api/scan", json={"value": "04A1B2C3D4E5F601"}).json()
+        assert body["weekly"]["summary"] == "1 of 19 this week"
+
+    def test_sophomore_summary_names_both_buckets(self, client, db, make_member, wide_service):
+        """The kiosk prints this line as-is; one number would hide the split."""
+        sophomore = make_member(puid="905550077", plan_type=PlanType.SOPHOMORE.value)
+        credential_service.bind_card(db, sophomore, "SOPHCARD")
+        db.commit()
+
+        body = client.post("/api/scan", json={"value": "SOPHCARD"}).json()
+
+        assert body["outcome"] == "checked_in"
+        assert body["weekly"]["summary"] == "0 of 5 breakfasts, 1 of 5 other meals this week"
+        assert body["member"]["plan_type"] == "sophomore"
+
     def test_typed_puid_uses_the_same_endpoint_and_shape(self, client, member, wide_service):
         card = client.post("/api/scan", json={"value": "04A1B2C3D4E5F601"}).json()
         typed = client.post(

@@ -82,6 +82,7 @@ def to_response(result: ScanResult, db: Session) -> ScanResponse:
             week_start=result.weekly.week_start,
             week_end=result.weekly.week_end,
             is_over=result.weekly.is_over,
+            summary=result.weekly.summary,
         )
     guests = None
     if result.guests is not None:

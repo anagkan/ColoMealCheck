@@ -81,6 +81,8 @@ PLAN_ALIASES = {
     "paa": PlanType.RCA_PAA.value,
     "rca/paa": PlanType.RCA_PAA.value,
     "9": PlanType.RCA_PAA.value,
+    "soph": PlanType.SOPHOMORE.value,
+    "sophomore_plan": PlanType.SOPHOMORE.value,
     "none": PlanType.NONE.value,
     "no_plan": PlanType.NONE.value,
 }

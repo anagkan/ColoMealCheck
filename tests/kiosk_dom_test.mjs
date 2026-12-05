@@ -66,7 +66,7 @@ function boot(configOverrides = {}, respond = null, beforeEval = null) {
         ? { outcome: "checked_in", ok: true, message: "Checked in — 1 of 19 this week.",
             warnings: [], member: AVERY,
             period_name: "Lunch", weekly: { used: 1, allotment: 19, remaining: 18,
-            is_over: false }, guests: { used: 0, quota: 2, remaining: 2 },
+            is_over: false, summary: "1 of 19 this week" }, guests: { used: 0, quota: 2, remaining: 2 },
             attendance_id: 7, result_seconds: 6 }
         : { outcome: "unknown_credential", ok: false,
             message: "Card not recognized — see staff to enroll.", warnings: [],
@@ -89,7 +89,7 @@ const alreadyCheckedIn = (url) =>
   url.includes("/api/scan")
     ? { outcome: "already_checked_in", ok: false, message: "Already checked in for Lunch.",
         warnings: [], member: AVERY, period_name: "Lunch",
-        weekly: { used: 1, allotment: 19, remaining: 18, is_over: false },
+        weekly: { used: 1, allotment: 19, remaining: 18, is_over: false, summary: "1 of 19 this week" },
         guests: { used: 0, quota: 2, remaining: 2 }, attendance_id: 7, result_seconds: 6 }
     : null;
 
@@ -121,14 +121,14 @@ function betweenMeals(offers = null) {
                message: "Checked in — 1 of 19 this week.",
                warnings: ["Checked in before Dinner opened"], member: AVERY,
                period_name: "Dinner",
-               weekly: { used: 1, allotment: 19, remaining: 18, is_over: false },
+               weekly: { used: 1, allotment: 19, remaining: 18, is_over: false, summary: "1 of 19 this week" },
                guests: { used: 0, quota: 2, remaining: 2 }, offers: [],
                attendance_id: 12, result_seconds: 6 };
     }
     return { outcome: "outside_service", ok: false,
              message: "No meal is being served right now.", warnings: [],
              member: AVERY,
-             weekly: { used: 0, allotment: 19, remaining: 19, is_over: false },
+             weekly: { used: 0, allotment: 19, remaining: 19, is_over: false, summary: "0 of 19 this week" },
              guests: { used: 0, quota: 2, remaining: 2 },
              offers: named, result_seconds: 6 };
   };
@@ -1037,6 +1037,26 @@ async function testNoNetidRequiresAReasonBeforeItWillPost() {
   dom.window.close();
 }
 
+async function testAPlanWithNoGuestMealsSaysSo() {
+  const { window, dom } = boot({}, (url) => {
+    const scan = alreadyCheckedIn(url);
+    if (scan) return { ...scan, guests: { used: 0, quota: 0, remaining: 0 } };
+    return guestRecorded(url);
+  });
+  const doc = window.document;
+  typeAll(window, "A1B2C3D4");
+  typeKey(window, "Enter");
+  await settle();
+  check("a plan with no guest meals says so rather than '0 of 0'",
+    doc.getElementById("guestQuota").textContent ===
+      "This meal plan does not include guest meals.",
+    `quota read ${JSON.stringify(doc.getElementById("guestQuota").textContent)}`);
+  check("and asks for a staff override from the start",
+    !doc.getElementById("guestOverride").hidden &&
+      doc.getElementById("guestOverrideNote").textContent === "No guest meals on this meal plan.");
+  dom.window.close();
+}
+
 async function testExemptGuestsCanSkipNetidAndQuotaOverride() {
   for (const selected of [["guestIsFamily"], ["guestIsProfessor"], ["guestIsFamily", "guestIsProfessor"]]) {
     const { window, calls, dom } = boot({}, (url) => {
@@ -1473,6 +1493,7 @@ await testGuestSubmitRefusesAnIncompleteGuest();
 await testNoNetidBoxSwapsTheFieldForAReason();
 await testNoNetidRequiresAReasonBeforeItWillPost();
 await testTheNoNetidTickDoesNotOutliveTheGuest();
+await testAPlanWithNoGuestMealsSaysSo();
 await testExemptGuestsCanSkipNetidAndQuotaOverride();
 await testCancellingThePopupReturnsToIdleWithNothingLeftBehind();
 await testAlumniButtonOpensThePopup();

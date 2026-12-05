@@ -25,7 +25,7 @@
       <tr>
         <td><a href="/admin/members/{{ r.member.id }}">{{ r.member.full_name }}</a></td>
         <td class="muted">{{ r.member.plan_type | planlabel }}</td>
-        <td class="num">{{ r.used }}</td>
+        <td class="num">{% if r.usage.is_split %}<span title="breakfasts + other meals">{{ r.usage.breakfasts.used }} + {{ r.usage.other_meals.used }}</span>{% else %}{{ r.used }}{% endif %}</td>
         <td class="num">{{ r.remaining if r.remaining is not none else '—' }}</td>
         <td class="num">{% if r.over_by %}<span class="chip warn">+{{ r.over_by }}</span>{% endif %}</td>
         <td class="num">{{ r.guest_meals or '' }}</td>

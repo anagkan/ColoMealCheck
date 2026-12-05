@@ -148,6 +148,9 @@ class WeeklyUsageOut(BaseModel):
     week_start: date
     week_end: date
     is_over: bool
+    # Ready to print: "3 of 19 this week", or both buckets on a split plan.
+    # None with no meal plan.
+    summary: str | None = None
 
 
 class GuestUsageOut(BaseModel):

@@ -14,6 +14,12 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import Attendance, AttendanceKind, Credential, MealPeriod, Member
+from app.services.allotment import (
+    COUNTS_TOWARD_ALLOTMENT_SQL,
+    IS_BREAKFAST_SQL,
+    WeeklyUsage,
+    usage_from_counts,
+)
 from app.services.club_settings import ClubConfig
 from app.services.periods import week_bounds
 
@@ -21,22 +27,27 @@ from app.services.periods import week_bounds
 @dataclass
 class MemberWeek:
     member: Member
-    used: int
-    allotment: int | None
+    usage: WeeklyUsage
     overages: int
     guest_meals: int
 
+    # The bucket arithmetic lives on WeeklyUsage, so a split plan's "left" and
+    # "over" here always agree with what the kiosk told the member.
+    @property
+    def used(self) -> int:
+        return self.usage.used
+
+    @property
+    def allotment(self) -> int | None:
+        return self.usage.allotment
+
     @property
     def remaining(self) -> int | None:
-        if self.allotment is None:
-            return None
-        return max(0, self.allotment - self.used)
+        return self.usage.remaining
 
     @property
     def over_by(self) -> int:
-        if self.allotment is None:
-            return 0
-        return max(0, self.used - self.allotment)
+        return self.usage.over_by
 
 
 def daily_attendance(db: Session, day: date) -> list[Attendance]:
@@ -105,20 +116,24 @@ def weekly_usage_report(db: Session, anchor: date, config: ClubConfig) -> list[M
     """
     start, end = week_bounds(anchor, config.week_start_day)
 
-    counts = dict(
-        db.query(Attendance.member_id, func.count(Attendance.id))
+    counts = {
+        member_id: (int(used or 0), int(breakfasts or 0))
+        for member_id, used, breakfasts in db.query(
+            Attendance.member_id,
+            func.count(Attendance.id),
+            func.sum(case((IS_BREAKFAST_SQL, 1), else_=0)),
+        )
         .join(MealPeriod, Attendance.meal_period_id == MealPeriod.id, isouter=True)
         .filter(
             Attendance.kind == AttendanceKind.MEMBER.value,
             Attendance.voided_at.is_(None),
             Attendance.service_date >= start,
             Attendance.service_date <= end,
-            (MealPeriod.counts_toward_allotment.is_(True))
-            | (Attendance.meal_period_id.is_(None)),
+            COUNTS_TOWARD_ALLOTMENT_SQL,
         )
         .group_by(Attendance.member_id)
         .all()
-    )
+    }
     overages = dict(
         db.query(Attendance.member_id, func.count(Attendance.id))
         .filter(
@@ -147,8 +162,9 @@ def weekly_usage_report(db: Session, anchor: date, config: ClubConfig) -> list[M
     return [
         MemberWeek(
             member=m,
-            used=counts.get(m.id, 0),
-            allotment=config.allotment_for(m.plan_type),
+            usage=usage_from_counts(
+                start, end, m.plan_type, config, *counts.get(m.id, (0, 0))
+            ),
             overages=overages.get(m.id, 0),
             guest_meals=guests.get(m.id, 0),
         )
@@ -409,7 +425,7 @@ def by_class_year(rows: list[MemberStats]) -> list[GroupStats]:
 
 
 def by_plan(rows: list[MemberStats]) -> list[GroupStats]:
-    order = {"plan_19": 0, "plan_14": 1, "rca_paa": 2, "none": 3}
+    order = {"plan_19": 0, "plan_14": 1, "rca_paa": 2, "sophomore": 3, "none": 4}
     return group_stats(
         rows, lambda r: (order.get(r.member.plan_type, 9), r.member.plan_type)
     )

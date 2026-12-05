@@ -30,6 +30,9 @@ class PlanType(str, enum.Enum):
     PLAN_19 = "plan_19"
     PLAN_14 = "plan_14"
     RCA_PAA = "rca_paa"
+    # Two weekly buckets rather than one number: so many breakfasts, plus so
+    # many of everything else. See services/allotment.py.
+    SOPHOMORE = "sophomore"
     NONE = "none"
 
 
