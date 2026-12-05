@@ -29,6 +29,7 @@ def _plan_label(value: str) -> str:
         "plan_19": "19 meals",
         "plan_14": "14 meals",
         "rca_paa": "RCA/PAA (9 meals)",
+        "sophomore": "Sophomore (5 breakfasts + 5)",
         "none": "No plan",
     }.get(value, value)
 

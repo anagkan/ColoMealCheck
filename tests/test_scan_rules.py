@@ -163,6 +163,15 @@ class TestAllotment:
         assert monday.weekly.week_start == date(2026, 1, 12)
         assert monday.weekly.used == 1
 
+    def test_sophomore_plan_counts_ten_meals_in_total(self, db, make_member):
+        member = make_member(plan_type=PlanType.SOPHOMORE.value)
+        credential_service.bind_card(db, member, "CARDSOPH")
+        db.commit()
+
+        result = process_scan(db, "CARDSOPH", moment=eastern(2026, 1, 5, 12, 0))
+        assert result.outcome is ScanOutcome.CHECKED_IN
+        assert result.weekly.allotment == 10
+
     def test_member_with_no_plan_is_recorded_and_flagged(self, db, make_member):
         member = make_member(plan_type=PlanType.NONE.value)
         credential_service.bind_card(db, member, "NOPLAN")

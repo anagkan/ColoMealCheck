@@ -1074,6 +1074,7 @@ def report_csv(
                 r.allotment if r.allotment is not None else "",
                 r.over_by,
                 r.guest_meals,
+                r.usage.breakfasts.used if r.usage.breakfasts else "",
             ]
             for r in reports.weekly_usage_report(db, week_anchor, config)
         ]
@@ -1090,6 +1091,8 @@ def report_csv(
                 "allotment",
                 "over_by",
                 "guest_meals_hosted",
+                # Split plans only; meals_used already includes these.
+                "breakfasts_used",
             ],
             rows,
         )

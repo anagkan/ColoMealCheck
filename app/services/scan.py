@@ -237,7 +237,8 @@ def process_scan(
             message=f"Already checked in for {period.name}.",
         )
 
-    is_overage = weekly.is_over and period.counts_toward_allotment
+    # Per bucket: on the sophomore plan a breakfast is judged against breakfasts.
+    is_overage = weekly.is_over_for(period) and period.counts_toward_allotment
     if weekly.allotment is None:
         warnings.append("No meal plan on file")
 
@@ -295,15 +296,13 @@ def process_scan(
 
     if is_overage:
         outcome = ScanOutcome.CHECKED_IN_OVERAGE
-        message = (
-            f"Over plan — {weekly_after.used} of {weekly_after.allotment} this week."
-        )
+        message = f"Over plan — {weekly_after.summary_for(period)} this week."
     elif weekly.allotment is None:
         outcome = ScanOutcome.NO_MEAL_PLAN
         message = "Recorded — no meal plan on file."
     else:
         outcome = ScanOutcome.CHECKED_IN
-        message = f"Checked in — {weekly_after.used} of {weekly_after.allotment} this week."
+        message = f"Checked in — {weekly_after.summary_for(period)} this week."
 
     return ScanResult(
         outcome=outcome,

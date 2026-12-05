@@ -17,6 +17,11 @@ DEFAULTS: dict[str, tuple[str, str]] = {
     "plan_19_meals": ("19", "Weekly meal allotment for the 19-meal plan."),
     "plan_14_meals": ("14", "Weekly meal allotment for the 14-meal plan."),
     "plan_rca_paa_meals": ("9", "Weekly meal allotment for the RCA/PAA plan."),
+    "plan_sophomore_breakfasts": ("5", "Weekly breakfasts on the sophomore plan."),
+    "plan_sophomore_other_meals": (
+        "5",
+        "Weekly lunches, dinners and brunches on the sophomore plan.",
+    ),
     "result_screen_seconds": ("6", "How long the kiosk shows a check-in result."),
     "undo_window_seconds": ("60", "How long after a check-in the kiosk offers Undo."),
 }
@@ -29,17 +34,36 @@ class ClubConfig:
     plan_19_meals: int
     plan_14_meals: int
     plan_rca_paa_meals: int
+    plan_sophomore_breakfasts: int
+    plan_sophomore_other_meals: int
     result_screen_seconds: int
     undo_window_seconds: int
 
     def allotment_for(self, plan_type: str) -> int | None:
-        """Weekly meal allowance, or None for members with no meal plan."""
+        """Weekly meal allowance, or None for members with no meal plan.
+
+        For a split plan this is the total across both buckets — right for
+        "how much of the plan did they eat", wrong for "is this meal an
+        overage". The latter is decided per bucket; see breakfast_allotment_for.
+        """
         if plan_type == PlanType.PLAN_19.value:
             return self.plan_19_meals
         if plan_type == PlanType.PLAN_14.value:
             return self.plan_14_meals
         if plan_type == PlanType.RCA_PAA.value:
             return self.plan_rca_paa_meals
+        if plan_type == PlanType.SOPHOMORE.value:
+            return self.plan_sophomore_breakfasts + self.plan_sophomore_other_meals
+        return None
+
+    def breakfast_allotment_for(self, plan_type: str) -> int | None:
+        """Breakfasts held in their own bucket, or None on a single-bucket plan.
+
+        On a split plan breakfasts and other meals never borrow from each
+        other: a sixth breakfast is an overage even with lunches to spare.
+        """
+        if plan_type == PlanType.SOPHOMORE.value:
+            return self.plan_sophomore_breakfasts
         return None
 
 
@@ -59,6 +83,8 @@ def load_config(db: Session) -> ClubConfig:
         plan_19_meals=as_int("plan_19_meals"),
         plan_14_meals=as_int("plan_14_meals"),
         plan_rca_paa_meals=as_int("plan_rca_paa_meals"),
+        plan_sophomore_breakfasts=as_int("plan_sophomore_breakfasts"),
+        plan_sophomore_other_meals=as_int("plan_sophomore_other_meals"),
         result_screen_seconds=as_int("result_screen_seconds"),
         undo_window_seconds=as_int("undo_window_seconds"),
     )

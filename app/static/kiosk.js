@@ -593,8 +593,9 @@
     const bits = [];
     if (alumni) bits.push("Alumni");
     if (result.period_name) bits.push(result.period_name);
-    if (result.weekly && result.weekly.allotment !== null) {
-      bits.push(`${result.weekly.used} of ${result.weekly.allotment} this week`);
+    if (result.weekly && result.weekly.summary) {
+      // Composed by the server: a split plan has two counts, not one.
+      bits.push(result.weekly.summary);
     }
     if (result.guests) {
       bits.push(

@@ -24,9 +24,17 @@
 <section class="tiles">
   <div class="tile">
     <span class="tile-label">This week</span>
+    {% if weekly.is_split %}
+    <span class="tile-value {% if weekly.over_by %}over{% endif %}">
+      {{ weekly.breakfasts.used }} / {{ weekly.breakfasts.allotment }}
+      · {{ weekly.other_meals.used }} / {{ weekly.other_meals.allotment }}
+    </span>
+    <span class="tile-sub">breakfasts · other meals</span>
+    {% else %}
     <span class="tile-value {% if weekly.is_over %}over{% endif %}">
       {{ weekly.used }}{% if weekly.allotment %} / {{ weekly.allotment }}{% endif %}
     </span>
+    {% endif %}
     <span class="tile-sub">{{ week_start | prettydate }} – {{ week_end | prettydate }}</span>
   </div>
   <div class="tile">

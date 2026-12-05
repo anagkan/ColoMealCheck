@@ -47,9 +47,14 @@ Select a screenshot to view it at full size.
 
 ### Meal plans and allowances
 
-Meal Check includes 19-meal, 14-meal, RCA/PAA (9-meal), and no-plan membership
-options. Administrators can change weekly allotments, the first day of the meal
-week, and the monthly guest allowance.
+Meal Check includes 19-meal, 14-meal, RCA/PAA (9-meal), sophomore, and no-plan
+membership options. Administrators can change weekly allotments, the first day of
+the meal week, and the monthly guest allowance.
+
+The sophomore plan is two weekly allowances rather than one: 5 breakfasts, plus 5
+other meals (lunch, dinner, or brunch). The two never borrow from each other, so a
+sixth lunch or dinner is an overage even if breakfasts are left. Any meal period
+named "Breakfast" counts as a breakfast.
 
 | Rule | Behavior |
 | --- | --- |
