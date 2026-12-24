@@ -188,6 +188,7 @@ async function testStrayTypingBeforeCardTap() {
       scans.at(-1).body.credential_type === "csn",
       JSON.stringify(scans.at(-1)?.body));
     check(`${label}: clears the sink for the next tap`, sink.value === "");
+    click(window, "doneBtn"); // the same card again on this screen is a repeat
   }
 
   const before = calls.filter((c) => c.url === "/api/scan").length;
@@ -814,7 +815,7 @@ async function testTheHostCanBeSearchedForByName() {
   dom.window.close();
 }
 
-async function testSecondTapInAPeriodOpensThePopupPrefilled() {
+async function testSecondTapInAPeriodOffersTheGuestPopupPrefilled() {
   const { window, dom } = boot({}, alreadyCheckedIn);
   const doc = window.document;
 
@@ -822,8 +823,13 @@ async function testSecondTapInAPeriodOpensThePopupPrefilled() {
   typeKey(window, "Enter");
   await settle();
 
-  check("a second tap in one meal period opens the guest popup",
-        doc.getElementById("guestModal").hidden === false);
+  check("a second tap in one meal period does not open the guest popup by itself",
+        doc.getElementById("guestModal").hidden === true);
+  check("it leaves the reader ready for the next person",
+        doc.activeElement === doc.getElementById("cardInput"));
+  check("and offers + Guest", doc.getElementById("guestBtn").hidden === false);
+
+  click(window, "guestBtn");
   check("the member who tapped is already filled in",
         doc.getElementById("guestHostName").textContent === "Avery Chen",
         `host read ${JSON.stringify(doc.getElementById("guestHostName").textContent)}`);
@@ -845,11 +851,16 @@ async function testSecondTapInAPeriodOpensThePopupPrefilled() {
 async function testTheResultBehindThePopupDoesNotTimeOut() {
   // The result screen normally clears itself after a few seconds. It must not
   // do that while somebody is typing a guest's details over the top of it.
-  const { window, dom } = boot({ resultSeconds: 1 }, alreadyCheckedIn);
+  const { window, dom } = boot({ resultSeconds: 1 }, (url) => {
+    const scan = alreadyCheckedIn(url);
+    return scan && { ...scan, outcome: "checked_in", ok: true, result_seconds: 1 };
+  });
   const doc = window.document;
 
   typeAll(window, "A1B2C3D4");
   typeKey(window, "Enter");
+  await settle();
+  click(window, "guestBtn");
   await new Promise((resolve) => setTimeout(resolve, 1400));
 
   check("the popup survives the result screen's timeout",
@@ -867,6 +878,7 @@ async function testThePopupHoldsTheKeyboardAgainstTheReaderWatchdog() {
   typeAll(window, "A1B2C3D4");
   typeKey(window, "Enter");
   await settle();
+  click(window, "guestBtn");
 
   // Longer than the watchdog's 1.5s sweep, which owns the keyboard on the
   // result screen this popup is sitting on top of.
@@ -888,6 +900,7 @@ async function testGuestSubmitSendsTheNameAndNetid() {
   typeAll(window, "A1B2C3D4");
   typeKey(window, "Enter");
   await settle();
+  click(window, "guestBtn");
 
   doc.getElementById("guestFirstName").value = "Kim";
   doc.getElementById("guestLastName").value = "Adeyemi";
@@ -921,6 +934,7 @@ async function testGuestSubmitRefusesAnIncompleteGuest() {
   typeAll(window, "A1B2C3D4");
   typeKey(window, "Enter");
   await settle();
+  click(window, "guestBtn");
 
   doc.getElementById("guestFirstName").value = "Kim";
   click(window, "guestSubmit");
@@ -960,6 +974,7 @@ async function testNoNetidBoxSwapsTheFieldForAReason() {
   typeAll(window, "A1B2C3D4");
   typeKey(window, "Enter");
   await settle();
+  click(window, "guestBtn");
 
   check("the reason box cannot be typed into until the tick box says so",
         doc.getElementById("guestNetidReason").disabled === true);
@@ -1006,6 +1021,7 @@ async function testNoNetidRequiresAReasonBeforeItWillPost() {
   typeAll(window, "A1B2C3D4");
   typeKey(window, "Enter");
   await settle();
+  click(window, "guestBtn");
 
   doc.getElementById("guestFirstName").value = "Pat";
   doc.getElementById("guestLastName").value = "Ortiz";
@@ -1047,6 +1063,7 @@ async function testAPlanWithNoGuestMealsSaysSo() {
   typeAll(window, "A1B2C3D4");
   typeKey(window, "Enter");
   await settle();
+  click(window, "guestBtn");
   check("a plan with no guest meals says so rather than '0 of 0'",
     doc.getElementById("guestQuota").textContent ===
       "This meal plan does not include guest meals.",
@@ -1068,6 +1085,7 @@ async function testExemptGuestsCanSkipNetidAndQuotaOverride() {
     typeAll(window, "A1B2C3D4");
     typeKey(window, "Enter");
     await settle();
+    click(window, "guestBtn");
     check("an exhausted quota initially needs an override", !doc.getElementById("guestOverride").hidden);
     doc.getElementById("guestFirstName").value = "Pat";
     doc.getElementById("guestLastName").value = "Ortiz";
@@ -1114,6 +1132,7 @@ async function testTheNoNetidTickDoesNotOutliveTheGuest() {
   typeAll(window, "A1B2C3D4");
   typeKey(window, "Enter");
   await settle();
+  click(window, "guestBtn");
   doc.getElementById("guestFirstName").value = "Pat";
   doc.getElementById("guestLastName").value = "Ortiz";
   tick(window, "guestNoNetid");
@@ -1143,6 +1162,7 @@ async function testCancellingThePopupReturnsToIdleWithNothingLeftBehind() {
   typeAll(window, "A1B2C3D4");
   typeKey(window, "Enter");
   await settle();
+  click(window, "guestBtn");
 
   doc.getElementById("guestFirstName").value = "Kim";
   doc.querySelector('#guestModal [data-action="cancel"]').dispatchEvent(
@@ -1485,7 +1505,7 @@ await testAnUnrecognizedCardIsOfferedNothing();
 await testTheOfferOutlivesTheUsualResultTimeout();
 await testGuestButtonOpensThePopupAsksWhoIsHosting();
 await testTheHostCanBeSearchedForByName();
-await testSecondTapInAPeriodOpensThePopupPrefilled();
+await testSecondTapInAPeriodOffersTheGuestPopupPrefilled();
 await testTheResultBehindThePopupDoesNotTimeOut();
 await testThePopupHoldsTheKeyboardAgainstTheReaderWatchdog();
 await testGuestSubmitSendsTheNameAndNetid();
@@ -2038,6 +2058,7 @@ async function testExemptGuestCategoriesSurviveOfflineReplay() {
   });
   const doc = window.document;
   await tapCard(window, "04A1B2C3D4E5F601");
+  click(window, "guestBtn");
   doc.getElementById("guestFirstName").value = "Robin";
   doc.getElementById("guestLastName").value = "Ellis";
   tick(window, "guestIsFamily");
@@ -2065,6 +2086,7 @@ async function testAnOnlineGuestMealStillUsesTheMemberId() {
   const doc = window.document;
 
   await tapCard(window, "04A1B2C3D4E5F601");
+  click(window, "guestBtn");
   // The second tap in a period opens the popup with the host filled in.
   doc.getElementById("guestFirstName").value = "Robin";
   doc.getElementById("guestLastName").value = "Ellis";
@@ -2115,6 +2137,7 @@ async function testARefusedGuestMealDoesNotQueue() {
   };
 
   await tapCard(window, "04A1B2C3D4E5F601");
+  click(window, "guestBtn");
   doc.getElementById("guestFirstName").value = "Robin";
   doc.getElementById("guestLastName").value = "Ellis";
   doc.getElementById("guestNetid").value = "re1234";
@@ -2381,6 +2404,7 @@ async function testVisitorMealChoices(kind, direction, mode = "success") {
   typeKey(window, "Enter");
   await settle();
   if (kind === "guest") {
+    click(window, "guestBtn");
     doc.getElementById("guestFirstName").value = "Kim";
     doc.getElementById("guestLastName").value = "Adeyemi";
     doc.getElementById("guestNetid").value = "kadeyemi";
@@ -2448,6 +2472,197 @@ for (const kind of ["guest", "alumni"]) {
   await testVisitorMealChoices(kind, "next", "empty");
 }
 await testVisitorMealChoices("guest", "previous", "quota");
+
+/* ---------------- check-in reliability ----------------
+ *
+ * Each of these is a way a meal was lost, doubled or stuck. */
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const reply = (status, payload) =>
+  Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(payload) });
+const recorded = { outcome: "checked_in", ok: true, message: "Checked in.", warnings: [],
+                   member: AVERY, attendance_id: 7, result_seconds: 6 };
+const scansIn = (calls) => calls.filter((c) => c.url === "/api/scan");
+
+/* A keyboard-wedge reader as the browser sees it: keydown first, then the
+ * character, cut off at the field's maxlength. */
+function wedge(window, serial) {
+  for (const key of [...serial, "Enter"]) {
+    const field = window.document.activeElement || window.document.body;
+    const allowed = field.dispatchEvent(
+      new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+    );
+    if (!allowed || key === "Enter" || field.tagName !== "INPUT") continue;
+    if (field.maxLength > 0 && field.value.length >= field.maxLength) continue;
+    field.value += key;
+    field.dispatchEvent(new window.Event("input", { bubbles: true }));
+  }
+}
+const CARD = "04A1B2C3D4E5F601";
+const NEXT_CARD = "04A1B2C3D4E5F602";
+
+async function testAMealTakenDuringASyncIsNotLost() {
+  let release;
+  const { window, dom } = boot();
+  window.localStorage.setItem(QUEUE_KEY, JSON.stringify([
+    { id: "old", path: "/api/scan", body: { value: "old", occurred_at: new Date().toISOString() }, label: "old" },
+  ]));
+  window.fetch = (url, options) => {
+    if (url !== "/api/scan") return reply(200, {});
+    if (JSON.parse(options.body).value !== "old") return Promise.reject(new TypeError("down"));
+    return new Promise((resolve) => { release = () => resolve(reply(200, recorded)); });
+  };
+  window.dispatchEvent(new window.Event("online"));
+  await settle();
+  await tapCard(window, CARD);
+  release();
+  await settle();
+  const left = stored(window, QUEUE_KEY).map((item) => item.body.value);
+  check("a meal queued while a sync is running survives it",
+    left.length === 1 && left[0] === CARD, JSON.stringify(left));
+  dom.window.close();
+}
+
+async function testOneBrokenEntryDoesNotHoldUpTheRest() {
+  for (const healthy of [true, false]) {
+    const { window, dom } = boot();
+    const at = new Date().toISOString();
+    window.localStorage.setItem(QUEUE_KEY, JSON.stringify(["bad", "good"].map((value) => (
+      { id: value, path: "/api/scan", body: { value, occurred_at: at }, label: value }))));
+    const sent = [];
+    window.fetch = (url, options) => {
+      if (url === "/healthz") return reply(healthy ? 200 : 503, {});
+      if (url !== "/api/scan") return reply(200, {});
+      const { value } = JSON.parse(options.body);
+      sent.push(value);
+      return value === "bad" ? reply(500, {}) : reply(200, recorded);
+    };
+    window.dispatchEvent(new window.Event("online"));
+    await settle();
+    const left = stored(window, QUEUE_KEY).map((item) => item.id).join();
+    if (healthy) {
+      check("an entry the server crashes on does not block the one behind it",
+        sent.join() === "bad,good" && left === "bad", `sent ${sent}, left ${left}`);
+    } else {
+      check("but when the whole server is failing the queue waits, in order",
+        sent.join() === "bad" && left === "bad,good", `sent ${sent}, left ${left}`);
+    }
+    dom.window.close();
+  }
+}
+
+async function testAHungServerIsTreatedAsAnOutage() {
+  const { window, dom } = boot();
+  window.fetch = (url, options = {}) =>
+    new Promise((_, reject) => {
+      if (options.signal) options.signal.addEventListener("abort", () => reject(new Error("aborted")));
+    });
+  await tapCard(window, CARD);
+  await wait(4300);
+  check("a tap the server never answers is saved within seconds",
+    stored(window, QUEUE_KEY).length === 1 &&
+      window.document.getElementById("resultName").textContent === "Saved offline");
+  dom.window.close();
+}
+
+async function testARepeatedTapIsIgnoredButTheNextPersonIsNot() {
+  const { window, calls, dom } = boot({}, (url) => (url === "/api/scan" ? recorded : null));
+  await tapCard(window, CARD);
+  await tapCard(window, CARD);
+  check("the same card read twice is one check-in", scansIn(calls).length === 1);
+  await tapCard(window, NEXT_CARD);
+  check("a different card straight after is not a repeat", scansIn(calls).length === 2);
+  click(window, "undoBtn");
+  await settle();
+  await tapCard(window, NEXT_CARD);
+  check("tapping again after Undo checks in again", scansIn(calls).length === 3);
+  click(window, "doneBtn");
+  await tapCard(window, NEXT_CARD);
+  check("a tap on the idle screen is always answered", scansIn(calls).length === 4);
+  dom.window.close();
+}
+
+async function testACardTappedIntoAFormIsNotSwallowed() {
+  const { window, calls, dom } = boot({}, (url) => (url === "/api/scan" ? recorded : null));
+  const doc = window.document;
+
+  for (const kind of ["guest", "alumni"]) {
+    click(window, `${kind}MealBtn`);
+    wedge(window, CARD);
+    await settle();
+    check(`${kind}: a card tapped into an untouched form checks in`,
+      doc.getElementById(`${kind}Modal`).hidden && scansIn(calls).at(-1)?.body.value === CARD);
+    const before = scansIn(calls).length;
+
+    click(window, `${kind}MealBtn`);
+    const last = doc.getElementById(`${kind}LastName`);
+    last.focus();
+    last.value = "Whitman";
+    wedge(window, NEXT_CARD);
+    await settle();
+    check(`${kind}: a half-filled form is kept, without the card number in it`,
+      !doc.getElementById(`${kind}Modal`).hidden && last.value === "Whitman", last.value);
+    check(`${kind}: and says the card was not checked in`,
+      scansIn(calls).length === before &&
+        /not checked in/.test(doc.getElementById(`${kind}Error`).textContent));
+    doc.querySelector(`#${kind}Modal [data-action="cancel"]`).click();
+  }
+
+  // Nine characters is all the ID box holds, so an all-digit serial used to be
+  // cut down to something that looked exactly like a PUID.
+  doc.getElementById("manualInput").focus();
+  wedge(window, "1234567890123456");
+  await settle();
+  const scan = scansIn(calls).at(-1).body;
+  check("a card tapped into the ID box is a card, not a PUID",
+    scan.value === "1234567890123456" && scan.credential_type === "csn", JSON.stringify(scan));
+  dom.window.close();
+}
+
+async function testVisitorMealsKeepOneRequestIdAcrossRetries() {
+  let offline = true;
+  const { window, calls, dom } = boot({}, (url) =>
+    url === "/api/alumni" ? (offline ? OFFLINE : alumniRecorded(url)) : null);
+  const doc = window.document;
+  click(window, "alumniMealBtn");
+  for (const [id, value] of Object.entries({
+    alumniFirstName: "Casey", alumniLastName: "Whitman",
+    alumniClassYear: "2014", alumniEmail: "casey@example.com" })) doc.getElementById(id).value = value;
+  click(window, "alumniSubmit");
+  await settle();
+  offline = false;
+  window.dispatchEvent(new window.Event("online"));
+  await settle();
+  const ids = calls.filter((c) => c.url === "/api/alumni").map((c) => c.body.request_id);
+  check("a replayed visitor meal carries the id of the first attempt",
+    ids.length === 2 && Boolean(ids[0]) && ids[0] === ids[1], JSON.stringify(ids));
+  dom.window.close();
+}
+
+async function testEntriesFromAnOlderVersionAreNamedOnce() {
+  const { window, calls, dom } = boot({}, (url) => (url === "/api/guest" ? OFFLINE : null), (w) => {
+    w.localStorage.setItem(QUEUE_KEY, JSON.stringify([
+      { path: "/api/guest", body: { member_id: 1, occurred_at: new Date().toISOString() }, label: "Guest" },
+    ]));
+  });
+  await settle();
+  window.dispatchEvent(new window.Event("online"));
+  await settle();
+  const ids = calls.filter((c) => c.url === "/api/guest").map((c) => c.body.request_id);
+  check("a guest meal queued before the update is given one id and keeps it",
+    ids.length === 2 && Boolean(ids[0]) && ids[0] === ids[1], JSON.stringify(ids));
+  dom.window.close();
+}
+
+await Promise.all([
+  testAMealTakenDuringASyncIsNotLost(),
+  testOneBrokenEntryDoesNotHoldUpTheRest(),
+  testAHungServerIsTreatedAsAnOutage(),
+  testARepeatedTapIsIgnoredButTheNextPersonIsNot(),
+  testACardTappedIntoAFormIsNotSwallowed(),
+  testVisitorMealsKeepOneRequestIdAcrossRetries(),
+  testEntriesFromAnOlderVersionAreNamedOnce(),
+]);
 
 console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);

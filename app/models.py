@@ -212,6 +212,10 @@ class Attendance(Base):
                 "kind = 'member' AND voided_at IS NULL AND override_by IS NULL"
             ),
         ),
+        # The same guarantee for guest and alumni meals, which have no natural
+        # key to be unique on: one kiosk submission is one row, however many
+        # times the kiosk had to send it. NULLs do not collide.
+        Index("uq_attendance_request_id", "request_id", unique=True),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -267,6 +271,9 @@ class Attendance(Base):
 
     is_overage: Mapped[bool] = mapped_column(Boolean, default=False)
     status_warning: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Chosen by the kiosk per guest or alumni submission and repeated on every
+    # retry of it. NULL on member meals and on anything entered in admin.
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     override_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
     override_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
     voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

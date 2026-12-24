@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Attendance, AttendanceKind, CredentialType, EntryMethod, MealPeriod, Member
-from app.services import alumni, netid
+from app.services import alumni, guests, netid
 from app.services.audit import record as audit
 from app.services.periods import ResolvedPeriod, local_tz, period_ends_at
 from app.services.scan import ScanOutcome, process_scan, record_alumni_meal, record_guest
@@ -99,9 +99,8 @@ def register(
             raise ValueError(netid.NETID_FORMAT_HINT)
 
         if kind == AttendanceKind.GUEST.value:
-            # guest_name is a legacy 120-character display column.
-            if len(f"{first} {last}") > 120:
-                raise ValueError("The guest's full name must be 120 characters or fewer.")
+            if len(f"{first} {last}") > guests.MAX_GUEST_NAME:
+                raise ValueError(guests.GUEST_NAME_TOO_LONG)
             reason = _text(values, "netid_reason", "a reason for no NetID", 255)
             family = values.get("guest_is_family") == "on"
             professor = values.get("guest_is_professor") == "on"

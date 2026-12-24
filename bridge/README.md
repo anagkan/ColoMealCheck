@@ -114,10 +114,11 @@ mode this whole design is trying to avoid.
 ## What it does and does not change
 
 The bridge is an input path, not a second scanning path. It hands the serial to
-the same `submitScan()` a tapped wedge scan uses, so the result screen, the undo
-window, the duplicate-tap-opens-the-guest-popup behaviour and the offline queue
-all work unchanged. It obeys the same ownership rule as the hidden sink — no
-submission while a popup is open or on a screen with something to type into.
+the same code a tapped wedge scan uses, so the result screen, the undo
+window, the handling of repeat taps and the offline queue all work unchanged. A
+card tapped while a popup is open follows the wedge's rule too: an untouched form
+closes and the check-in goes through, and a partly filled one stays open and says
+the card was not checked in.
 
 On `/enroll` it fills the card box and validates it, but never submits.
 Enrollment is staff work, and a card tapped by mistake must be correctable

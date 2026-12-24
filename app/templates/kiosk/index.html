@@ -176,8 +176,7 @@
   </div>
 
   <!-- Guest meals are a popup rather than a screen of their own. They interrupt
-       whatever the kiosk was showing — usually the "already checked in" result
-       from a member's second tap — and hand it straight back on cancel, so
+       whatever the kiosk was showing — usually a member's result — and hand it straight back on cancel, so
        signing a guest in never costs anyone their place in the flow. -->
   <div id="guestModal" class="modal-backdrop" hidden>
     <div class="modal panel" role="dialog" aria-modal="true"
@@ -372,6 +371,6 @@
      worker's network-first policy. A kiosk may keep one Chromium profile for
      years; changing this token guarantees a corrected script cannot be hidden
      by an older HTTP-cache entry. #}
-  <script src="/static/kiosk.js?v=9"></script>
+  <script src="/static/kiosk.js?v=10"></script>
 </body>
 </html>

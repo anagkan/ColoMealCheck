@@ -65,6 +65,9 @@ class GuestRequest(BaseModel):
     # while the server was unreachable, so the meal lands in the period it was
     # eaten in rather than the one it happened to sync during.
     occurred_at: datetime | None = None
+    # Names this submission, and is repeated if the kiosk has to send it again
+    # after losing the answer, so that a retry never records a second meal.
+    request_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class AlumniMealRequest(BaseModel):
@@ -88,6 +91,8 @@ class AlumniMealRequest(BaseModel):
     attach: Literal["previous", "next"] | None = None
     # As on ScanRequest, for a meal the kiosk took while it was cut off.
     occurred_at: datetime | None = None
+    # As on GuestRequest.
+    request_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class UndoRequest(BaseModel):

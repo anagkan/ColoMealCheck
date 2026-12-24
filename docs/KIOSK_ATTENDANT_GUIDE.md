@@ -96,7 +96,7 @@ Red does not always mean the same thing. Read the complete message.
 - **Card not recognized:** No meal was recorded. The card needs to be linked to a member.
 - **No meal is being served right now:** No meal was recorded yet. Choose the correct nearby meal if the person is actually eating.
 - **Membership warning:** The meal may already have been recorded. If the message says it was recorded, do not scan again. Tell a manager about the warning.
-- **Already checked in:** A second meal was not recorded. The guest form may open automatically because a second tap often means the member is bringing a guest.
+- **Already checked in:** A second meal was not recorded. If the member is bringing a guest, select **+ Guest**; the member is already filled in as the host.
 
 ## Weekly and monthly counts
 
@@ -117,7 +117,7 @@ Red does not always mean the same thing. Read the complete message.
 3. Wait for the name and result to appear.
 4. Read the result before taking another action.
 
-One tap is enough. Repeated taps can look like a duplicate check-in and may open the guest form.
+One tap is enough. A repeat tap within a few seconds is ignored. A later one shows **Already checked in**.
 
 ## With a PUID
 
@@ -254,7 +254,9 @@ A guest meal belongs to a hosting member but does not use one of the member's ow
 5. Enter the guest's Princeton NetID.
 6. Select **Record guest meal**.
 
-If a member taps a second time during the same meal, the kiosk may open this guest form automatically. If they do not have a guest, select **Cancel**.
+If a member taps a second time during the same meal, the kiosk shows **Already checked in** with a **+ Guest** button. If they do not have a guest, no action is needed; the next person can tap.
+
+If somebody taps their card while a guest or alumni form is partly filled in, the form stays open and says the card was not checked in. Finish or cancel the form, then ask them to tap again.
 
 ## Using the Guest Meal button
 

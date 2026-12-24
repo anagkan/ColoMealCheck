@@ -333,6 +333,7 @@ def record_guest(
     guest_is_professor: bool = False,
     attach: str | None = None,
     meal: ResolvedPeriod | None = None,
+    request_id: str | None = None,
 ) -> ScanResult:
     """Log a guest meal against a host's monthly benefit.
 
@@ -348,6 +349,11 @@ def record_guest(
     """
     moment = moment or datetime.now(timezone.utc)
     config = config or load_config(db)
+
+    # Before the quota: the first attempt may be what used the quota up.
+    already = _recorded_request(db, request_id, AttendanceKind.GUEST)
+    if already is not None:
+        return _guest_result(db, host, already, config)
 
     first = (guest_first_name or "").strip()
     last = (guest_last_name or "").strip()
@@ -409,9 +415,18 @@ def record_guest(
         is_overage=False,
         override_by=override_by,
         override_reason=override_reason,
+        request_id=request_id,
     )
     db.add(attendance)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # The first attempt was still being written when this retry arrived.
+        db.rollback()
+        already = _recorded_request(db, request_id, AttendanceKind.GUEST)
+        if already is None:
+            raise
+        return _guest_result(db, host, already, config)
     db.refresh(attendance)
 
     if override_by:
@@ -434,20 +449,32 @@ def record_guest(
     if attached is not None:
         _audit_attached(db, attendance, attached, override_by or "kiosk")
 
-    usage_after = guest_usage(db, host, service_date, config)
+    return _guest_result(db, host, attendance, config, attached)
+
+
+def _guest_result(
+    db: Session,
+    host: Member,
+    attendance: Attendance,
+    config: ClubConfig,
+    attached: AdjacentPeriod | None = None,
+) -> ScanResult:
+    """The answer to a recorded guest meal, the first time or on a retry."""
+    usage = guest_usage(db, host, attendance.service_date, config)
+    exempt = attendance.guest_is_family or attendance.guest_is_professor
     return ScanResult(
         outcome=ScanOutcome.GUEST_RECORDED,
         member=host,
         attendance=attendance,
-        period=period,
-        service_date=service_date,
-        weekly=weekly,
-        guests=usage_after,
+        period=attendance.meal_period,
+        service_date=attendance.service_date,
+        weekly=weekly_usage(db, host, attendance.service_date, config),
+        guests=usage,
         warnings=[_attached_note(attached)] if attached else [],
         message=(
             "Guest recorded — this meal does not count toward the monthly guest quota."
             if exempt else
-            f"Guest recorded — {usage_after.used} of {usage_after.quota} guest meals used "
+            f"Guest recorded — {usage.used} of {usage.quota} guest meals used "
             "this month."
         ),
     )
@@ -466,6 +493,7 @@ def record_alumni_meal(
     attach: str | None = None,
     meal: ResolvedPeriod | None = None,
     actor: str = "kiosk",
+    request_id: str | None = None,
 ) -> ScanResult:
     """Log a meal eaten by an alum, against nobody.
 
@@ -477,6 +505,10 @@ def record_alumni_meal(
     """
     moment = moment or datetime.now(timezone.utc)
     config = config or load_config(db)
+
+    already = _recorded_request(db, request_id, AttendanceKind.ALUMNI)
+    if already is not None:
+        return _alumni_result(already)
 
     first = (first_name or "").strip()
     last = (last_name or "").strip()
@@ -509,9 +541,17 @@ def record_alumni_meal(
         alumni_phone=phone_value or None,
         alumni_netid=netid_value or None,
         is_overage=False,
+        request_id=request_id,
     )
     db.add(attendance)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        already = _recorded_request(db, request_id, AttendanceKind.ALUMNI)
+        if already is None:
+            raise
+        return _alumni_result(already)
     db.refresh(attendance)
 
     if attached is not None:
@@ -535,13 +575,36 @@ def record_alumni_meal(
         },
     )
 
+    return _alumni_result(attendance, attached)
+
+
+def _alumni_result(
+    attendance: Attendance, attached: AdjacentPeriod | None = None
+) -> ScanResult:
     return ScanResult(
         outcome=ScanOutcome.ALUMNI_RECORDED,
         attendance=attendance,
-        period=period,
-        service_date=service_date,
+        period=attendance.meal_period,
+        service_date=attendance.service_date,
         message=f"Alumni meal recorded for {attendance.alumni_name}.",
         warnings=[_attached_note(attached)] if attached else [],
+    )
+
+
+def _recorded_request(
+    db: Session, request_id: str | None, kind: AttendanceKind
+) -> Attendance | None:
+    """The row an earlier attempt at this same submission already wrote.
+
+    A voided row still counts: undoing a meal and then replaying the request
+    that created it must not bring the meal back.
+    """
+    if not request_id:
+        return None
+    return (
+        db.query(Attendance)
+        .filter(Attendance.request_id == request_id, Attendance.kind == kind.value)
+        .first()
     )
 
 
