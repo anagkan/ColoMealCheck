@@ -113,7 +113,10 @@
       clearTimeout(resultTimer);
       resultTimer = null;
     }
-    if (name === "idle") lastResult = null;
+    if (name === "idle") {
+      lastResult = null;
+      lastTap = null;
+    }
     if (readerOwnsKeyboard()) {
       claimReader();
     } else {
@@ -145,16 +148,120 @@
     // values intact so existing cards still go through the usual lookup.
     const csn = value.replace(/[ -]/g, "").match(/[0-9a-f]{16}$/i);
     // A card tap while a result is on screen is the next person in line.
-    submitScan(csn ? csn[0] : value, "csn");
+    handleCardTap(csn ? csn[0] : value);
   });
+
+  /* One tap is often two: a card held on the reader is read again, and people
+   * tap twice to be sure. The repeat means nothing, and answering it would
+   * replace "Checked in" with "Already checked in". Forgotten as soon as the
+   * screen goes back to idle, so it can never swallow a tap that has nothing on
+   * screen to answer it. */
+  const REPEAT_TAP_MS = 4000;
+  let lastTap = null; // { value, at }
+
+  function handleCardTap(value) {
+    const now = Date.now();
+    if (lastTap && lastTap.value === value && now - lastTap.at < REPEAT_TAP_MS) return;
+    lastTap = { value: value, at: now };
+    submitScan(value, "csn");
+  }
+
+  /* ---------------- a card tapped into a form ----------------
+   *
+   * With a popup open, or the cursor in the ID box, the reader types its serial
+   * into whichever field has focus and the member holding the card is told
+   * nothing. Sixteen hex digits in a row and then Enter is a card, not a person,
+   * so it is recognised here wherever it lands.
+   *
+   * The keystrokes are watched rather than the field, because several fields cut
+   * off or filter what is typed and would never hold the whole serial. Each one
+   * remembers what its field held beforehand, so the serial can be taken out. */
+  let typed = []; // { key, field, before }
+
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      const field = event.target;
+      if (field === cardInput) return;
+      if (event.key === "Enter") {
+        const run = typed.slice(-16);
+        typed = [];
+        if (run.length < 16 || !run.every((press) => /^[0-9a-f]$/i.test(press.key))) return;
+        // Not a person pressing Enter: it must not submit the ID box or press
+        // whichever button happens to have focus.
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof run[0].before === "string") field.value = run[0].before;
+        cardTappedIntoForm(run.map((press) => press.key).join(""));
+        return;
+      }
+      if (["Shift", "CapsLock"].includes(event.key)) return;
+      if (event.key.length !== 1 || (typed.length && typed[0].field !== field)) typed = [];
+      if (event.key.length !== 1) return;
+      typed.push({ key: event.key, field: field, before: field.value });
+      if (typed.length > 16) typed.shift();
+    },
+    true
+  );
+
+  function formInUse(modal) {
+    return Array.from(modal.querySelectorAll("input")).some((input) =>
+      input.type === "checkbox" ? input.checked : input.value.trim() !== ""
+    );
+  }
+
+  function cardTappedIntoForm(value) {
+    // Staff are reading the list of missed scans; nothing submits behind it.
+    if (unrecordedModalIsOpen()) return;
+    const busy = "That card was not checked in. Finish or cancel this meal, then tap again.";
+    if (guestModalIsOpen()) {
+      // Never throw away a half-typed guest for the next person in line, but
+      // never let that person think they are checked in either.
+      if (formInUse(guestModal)) return setGuestError(busy);
+      dismissGuestModal();
+    } else if (alumniModalIsOpen()) {
+      if (formInUse(alumniModal)) return setAlumniError(busy);
+      dismissAlumniModal();
+    }
+    handleCardTap(value);
+  }
 
   /* ---------------- network ---------------- */
 
-  async function post(path, body) {
+  /* An unreachable server does not always refuse: a hung one, or a network that
+   * drops packets, leaves the request pending for a minute or more with the
+   * member looking at an unchanged screen. So a tap gets a few seconds and is
+   * then queued like any other outage. It may have been recorded after all,
+   * which is safe: replaying a check-in hits the duplicate guard, and guest and
+   * alumni meals carry a request_id. Replays have nobody waiting on them, so
+   * they get longer. */
+  const TAP_TIMEOUT_MS = 4000;
+  const REPLAY_TIMEOUT_MS = 15000;
+
+  async function withTimeout(ms, request) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ms);
+    try {
+      return await request(controller.signal);
+    } catch (err) {
+      if (controller.signal.aborted) throw new Error("The server did not answer.");
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // The signal covers reading the body too: a server can hang halfway through.
+  function post(path, body, timeoutMs = TAP_TIMEOUT_MS) {
+    return withTimeout(timeoutMs, (signal) => send(path, body, signal));
+  }
+
+  async function send(path, body, signal) {
     const response = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      signal: signal,
     });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
@@ -168,6 +275,8 @@
       // status-less so the callers treat them like an unreachable server and
       // retain the meal in the offline queue for replay.
       if (response.status < 500) error.status = response.status;
+      // The application itself failed, rather than a proxy in front of it.
+      error.crashed = response.status === 500;
       throw error;
     }
     return response.json();
@@ -217,12 +326,21 @@
    * standing there, and they are the two that cannot be reconstructed afterwards
    * from a card. So a queue entry names where it was going —
    *
-   *     { path, body, label }
+   *     { id, path, body, label }
    *
    * — and the replay is the same request the popup would have made, which is
    * what keeps the offline path from becoming a second, subtly different way to
    * record a meal. `label` is only for the screen: it is what the entry is
-   * called if it ends up in front of staff. */
+   * called if it ends up in front of staff. `id` is how a finished entry is
+   * taken out again: the queue can grow while a flush is waiting on the network,
+   * so a flush removes what it settled and never writes back a whole list. */
+
+  // crypto.randomUUID only exists on a secure origin, and a kiosk may be plain
+  // HTTP on the club LAN. getRandomValues has no such restriction.
+  function newId() {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
 
   // Matches MAX_REPLAY_AGE_SECONDS in routers/api_scan.py. Past this the server
   // refuses to believe the claimed time and files the meal under whenever it
@@ -272,8 +390,28 @@
       (item) => item.path === path && JSON.stringify(item.body) === serialized
     );
     if (seen) return;
-    items.push({ path: path, body: body, label: label });
+    items.push({ id: newId(), path: path, body: body, label: label });
     writeQueue(items);
+  }
+
+  function removeFromQueue(id) {
+    writeQueue(readQueue().filter((item) => item.id !== id));
+  }
+
+  /* Entries queued by a version before ids existed. Named once, on disk, so that
+   * every later attempt at the same guest or alumni meal says the same thing. */
+  function nameOldEntries() {
+    writeQueue(
+      readQueue().map((item) => {
+        const body = item.body || {};
+        const visitor = item.path === "/api/guest" || item.path === "/api/alumni";
+        return {
+          ...item,
+          id: item.id || newId(),
+          body: visitor && !body.request_id ? { ...body, request_id: newId() } : body,
+        };
+      })
+    );
   }
 
   function ageSeconds(item) {
@@ -299,18 +437,29 @@
     writeQueue(items);
   }
 
-  // Two flushes overlapping would each read the same queue, send everything
-  // twice and then write back a `remaining` that resurrects what the other one
-  // had just cleared. Three things start a flush — the timer, the online event
+  // Two flushes overlapping would each read the same queue and send everything
+  // twice. Three things start a flush — the timer, the online event
   // and every successful scan — so they really do overlap.
   let flushing = false;
+
+  // Whether a 500 was about one request or about the whole server. /healthz
+  // checks the database, which is the usual reason for everything failing.
+  async function serverIsHealthy() {
+    try {
+      return await withTimeout(
+        TAP_TIMEOUT_MS,
+        async (signal) => (await fetch("/healthz", { signal: signal })).ok
+      );
+    } catch (err) {
+      return false;
+    }
+  }
 
   async function flushQueue() {
     if (flushing) return;
     const items = readQueue();
     if (!items.length) return;
     flushing = true;
-    const remaining = [];
     try {
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
@@ -319,21 +468,26 @@
           // it was eaten. A wrong row in the wrong meal week is invisible; an
           // unsent one stays on the badge until somebody deals with it.
           addUnrecorded(item, "Too old to record automatically — add it in Admin.");
+          removeFromQueue(item.id);
           continue;
         }
         let result;
         try {
-          result = await post(item.path, item.body);
+          result = await post(item.path, item.body, REPLAY_TIMEOUT_MS);
         } catch (err) {
           if (err.status) {
             // The server answered and refused outright. Retrying will not change
             // its mind, so stop carrying it and put it in front of staff.
             addUnrecorded(item, err.message);
+            removeFromQueue(item.id);
             continue;
           }
+          // The server is up and only this entry breaks it. It stays queued, and
+          // ages out in front of staff if it never works, but the meals behind
+          // it must not wait for it.
+          if (err.crashed && (await serverIsHealthy())) continue;
           // Still unreachable. Keep this and everything after it for next time
           // rather than working through a queue-length pile of doomed requests.
-          remaining.push(...items.slice(i));
           break;
         }
         // A 200 is not proof the meal was recorded. unknown_credential,
@@ -342,13 +496,15 @@
         // vanish with nothing left behind. attendance_id is the only honest
         // signal — and it is present on already_checked_in too, where the row
         // exists precisely because this scan already got through.
-        if (result && result.attendance_id) continue;
-        addUnrecorded(
-          item,
-          (result && result.message) || "The server did not record this scan."
-        );
+        if (!result || !result.attendance_id) {
+          addUnrecorded(
+            item,
+            (result && result.message) || "The server did not record this scan."
+          );
+        }
+        // Last, so a kiosk switched off here repeats the entry, never loses it.
+        removeFromQueue(item.id);
       }
-      writeQueue(remaining);
     } finally {
       flushing = false;
     }
@@ -625,24 +781,20 @@
     el("undoBtn").hidden = !result.attendance_id;
 
     const offering = renderAnyway(result);
+    const already = result.outcome === "already_checked_in";
 
     show("result");
     // Leave an unrecognized card on screen longer: staff have to walk over and
     // read it, which takes more than six seconds. A check-in offered a choice
     // of meals gets the same grace — six seconds is not long enough to read two
     // buttons and decide, and the screen vanishing mid-decision is exactly the
-    // trip back to the kiosk this feature exists to save.
+    // trip back to the kiosk this feature exists to save. So does a member who
+    // has already eaten, who may be back to sign in a guest: "+ Guest" is on
+    // this screen with them filled in. It is offered, not opened for them. The
+    // popup takes the keyboard, and most second taps are not about a guest.
     const seconds =
-      unknown || offering ? 20 : result.result_seconds || CONFIG.resultSeconds;
+      unknown || offering || already ? 20 : result.result_seconds || CONFIG.resultSeconds;
     resultTimer = setTimeout(backToIdle, seconds * 1000);
-
-    // A second tap inside one meal period is how a member signs a guest in:
-    // their own meal is already recorded, so the tap can only mean the person
-    // standing next to them. Open the popup with the member already filled in
-    // rather than making them find the button.
-    if (result.outcome === "already_checked_in" && member) {
-      openGuestModal({ host: member, guests: result.guests });
-    }
   }
 
   function renderError(message) {
@@ -809,6 +961,7 @@
       await post("/api/undo", { attendance_id: lastResult.attendance_id });
       el("resultBand").className = "band info";
       el("resultMessage").textContent = "Check-in undone.";
+      lastTap = null; // tapping again straight away is a new check-in
       el("undoBtn").hidden = true;
       el("guestBtn").hidden = true;
       resultTimer = setTimeout(backToIdle, 2500);
@@ -819,10 +972,9 @@
 
   /* ---------------- guest popup ----------------
    *
-   * One popup, three ways in: the button at the bottom of the page (no host
-   * known yet, so it asks), a member's second tap in a meal period, and the
-   * "+ Guest" button on a fresh check-in (both of which already know who the
-   * host is and fill them in).
+   * One popup, two ways in: the button at the bottom of the page (no host known
+   * yet, so it asks), and the "+ Guest" button on a member's result, which
+   * already knows who the host is and fills them in.
    *
    * A guest is recorded by name *and* NetID — or, for a guest who has none, by
    * a stated reason in its place. Family and professor guests may omit both.
@@ -838,6 +990,7 @@
 
   const guestModal = el("guestModal");
   let guestAttach = null;
+  let guestRequestId = null; // one per opened form, so every attempt at it matches
   let guestSubmitting = false;
   const guestHostQuery = el("guestHostQuery");
   let guestHost = null; // { id, full_name, puid }
@@ -989,6 +1142,7 @@
     guestHostQuery.value = "";
     clearGuestHostResults();
     setGuestError("");
+    guestRequestId = newId();
     guestAttach = null;
     renderAnyway(null, "guestAnywayBox");
     guestModal.hidden = false;
@@ -1031,8 +1185,10 @@
     }
     let members = [];
     try {
-      const response = await fetch("/api/members/search?q=" + encodeURIComponent(term));
-      members = await response.json();
+      members = await withTimeout(TAP_TIMEOUT_MS, async (signal) => {
+        const url = "/api/members/search?q=" + encodeURIComponent(term);
+        return (await fetch(url, { signal: signal })).json();
+      });
     } catch (err) {
       // The way through this is on the idle screen, not in here: a host who taps
       // their own card gets queued, and the "+ Guest" button on that result
@@ -1081,7 +1237,7 @@
     guestHostQuery.focus();
   });
 
-  /* ---- the three ways the popup opens ---- */
+  /* ---- the two ways the popup opens ---- */
 
   el("guestMealBtn").addEventListener("click", () => openGuestModal({}));
 
@@ -1153,6 +1309,7 @@
       guest_is_family: guestIsFamily.checked,
       guest_is_professor: guestIsProfessor.checked,
       occurred_at: new Date().toISOString(),
+      request_id: guestRequestId,
     };
     // Exactly one of the two, never both: the route reads member_id first, and
     // sending a stale card alongside it would be a second opinion nobody asked
@@ -1219,6 +1376,7 @@
 
   const alumniModal = el("alumniModal");
   let alumniAttach = null;
+  let alumniRequestId = null; // one per opened form, so every attempt at it matches
   let alumniSubmitting = false;
   const ALUMNI_FIELDS = [
     "alumniFirstName",
@@ -1251,6 +1409,7 @@
       el(id).value = "";
     });
     setAlumniError("");
+    alumniRequestId = newId();
     alumniAttach = null;
     renderAnyway(null, "alumniAnywayBox");
     alumniModal.hidden = false;
@@ -1336,6 +1495,7 @@
       phone: phone,
       netid: netid,
       occurred_at: new Date().toISOString(),
+      request_id: alumniRequestId,
     };
 
     if (alumniAttach) body.attach = alumniAttach;
@@ -1589,8 +1749,9 @@
         }
         if (!payload || payload.type !== "scan") return;
         const value = String(payload.value || "").trim();
-        if (!value || !readerOwnsKeyboard()) return;
-        submitScan(value, "csn");
+        if (!value) return;
+        if (readerOwnsKeyboard()) handleCardTap(value);
+        else cardTappedIntoForm(value);
       });
 
       socket.addEventListener("close", () => {
@@ -1643,7 +1804,7 @@
   registerServiceWorker();
 
   migrateLegacyQueue();
-  writeQueue(readQueue());
+  nameOldEntries();
   renderUnrecorded();
   flushQueue();
   focusReader();

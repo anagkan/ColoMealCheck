@@ -35,7 +35,7 @@ Select a screenshot to view it at full size.
 - **Live meal status.** The kiosk displays the current meal and time remaining,
   or a countdown to the next service.
 - **Duplicate protection.** A second check-in for the same meal is prevented and
-  opens the guest form with the member selected as host. Authorized staff can
+  offers **+ Guest** with the member selected as host. Authorized staff can
   record a genuine second meal with an audited override.
 - **Early and late meals.** When no service is open, members, guests, and alumni
   can select the previous or next meal. Attendance is recorded against that

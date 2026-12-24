@@ -22,6 +22,13 @@ from app.services.periods import month_bounds
 # A guest's NetID is checked with the same rule a member's is — see
 # services/netid.py, which is where that rule lives now that both collect one.
 
+# Attendance.guest_name holds "First Last" in one column, shorter than the two
+# name columns put together. Postgres refuses anything longer.
+MAX_GUEST_NAME = 120
+GUEST_NAME_TOO_LONG = (
+    f"The guest's full name must be {MAX_GUEST_NAME} characters or fewer."
+)
+
 
 @dataclass(frozen=True)
 class GuestUsage:

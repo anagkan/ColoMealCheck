@@ -40,6 +40,7 @@ from app.schemas import (
 )
 from app.services import alumni as alumni_service
 from app.services import credentials as credential_service
+from app.services import guests as guest_service
 from app.services import netid as netid_service
 from app.services import photos as photo_service
 from app.services.audit import record as audit
@@ -238,6 +239,10 @@ def guest(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Enter the guest's first and last name.",
         )
+    if len(f"{first} {last}") > guest_service.MAX_GUEST_NAME:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, guest_service.GUEST_NAME_TOO_LONG
+        )
 
     # Family and professor categories explain why identification is optional.
     # Other guests still provide a NetID or a reason for having none.
@@ -275,6 +280,7 @@ def guest(
         override_by=override_by,
         override_reason=payload.override_reason,
         attach=payload.attach,
+        request_id=payload.request_id,
     )
     if stale:
         _note_untrusted_time(db, result, payload.occurred_at, override_by or "kiosk")
@@ -378,6 +384,7 @@ def alumni_meal(
         netid=alumni_netid,
         moment=moment,
         attach=payload.attach,
+        request_id=payload.request_id,
     )
     if stale:
         _note_untrusted_time(db, result, payload.occurred_at, "kiosk")

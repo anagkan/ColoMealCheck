@@ -36,4 +36,6 @@ def hash_token(token: str) -> str:
 
 def check_staff_pin(pin: str) -> bool:
     expected = get_settings().staff_pin
-    return hmac.compare_digest((pin or "").strip(), expected)
+    # Compared as bytes: compare_digest raises on a str with anything non-ASCII
+    # in it, which turned a mistyped PIN into a server error.
+    return hmac.compare_digest((pin or "").strip().encode(), expected.encode())
