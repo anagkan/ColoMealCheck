@@ -33,7 +33,7 @@ from app.services import past_meals
 from app.services import photos as photo_service
 from app.services import reports
 from app.services import roster_import
-from app.services.club_settings import load_config, set_value
+from app.services.club_settings import check_setting, load_config, set_value
 from app.services.allotment import weekly_usage
 from app.services.guests import guest_usage
 from app.services.periods import (
@@ -615,6 +615,58 @@ def _clean_netid(raw: str, db: Session, exclude_member_id: int | None = None) ->
     return value
 
 
+def _clean_member_fields(
+    db: Session,
+    first_name: str,
+    last_name: str,
+    puid: str,
+    class_year: str,
+    plan_type: str,
+    status_value: str,
+    member: Member | None = None,
+) -> tuple[str, str, str, int | None]:
+    """Check what the add and edit forms submit, before anything is written.
+
+    A PUID is checked only when it is new or changed, so a member whose PUID
+    predates the nine-digit rule can still have their plan edited.
+    """
+    first = first_name.strip()
+    last = last_name.strip()
+    if not first or not last:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Enter a first and last name.")
+    if len(first) > 80 or len(last) > 80:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Names must be 80 characters or fewer."
+        )
+    clean_puid = credential_service.normalize_puid(puid)
+    if member is not None and clean_puid == credential_service.normalize_puid(member.puid):
+        clean_puid = member.puid  # unchanged: kept exactly as it is on file
+    else:
+        if not credential_service.is_valid_puid(clean_puid):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, credential_service.PUID_FORMAT_HINT
+            )
+        holder = db.scalar(select(Member).where(Member.puid == clean_puid))
+        if holder is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"PUID {clean_puid} is already on file for {holder.full_name}.",
+            )
+    year = None
+    if class_year.strip():
+        year = roster_import._clean_class_year(class_year)
+        if year is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"{class_year.strip()!r} is not a class year like 2028.",
+            )
+    if plan_type not in {p.value for p in PlanType}:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown meal plan.")
+    if status_value not in {s.value for s in MemberStatus}:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown member status.")
+    return first, last, clean_puid, year
+
+
 @router.post("/members")
 def create_member(
     first_name: str = Form(...),
@@ -627,16 +679,16 @@ def create_member(
     db: Session = Depends(get_db),
     user: StaffUser = Depends(require_staff),
 ):
-    clean_puid = credential_service.normalize_puid(puid)
-    if db.scalar(select(Member).where(Member.puid == clean_puid)):
-        raise HTTPException(status.HTTP_409_CONFLICT, f"PUID {clean_puid} is already on file.")
+    first, last, clean_puid, year = _clean_member_fields(
+        db, first_name, last_name, puid, class_year, plan_type, status_value
+    )
 
     member = Member(
-        first_name=first_name.strip(),
-        last_name=last_name.strip(),
+        first_name=first,
+        last_name=last,
         puid=clean_puid,
         netid=_clean_netid(netid, db),
-        class_year=int(class_year) if class_year.strip().isdigit() else None,
+        class_year=year,
         plan_type=plan_type,
         status=status_value,
     )
@@ -833,13 +885,16 @@ def update_member(
     # Checked before anything is assigned: a clash must leave the member exactly
     # as they were, not half-edited.
     clean_netid = _clean_netid(netid, db, exclude_member_id=member.id)
+    first, last, clean_puid, year = _clean_member_fields(
+        db, first_name, last_name, puid, class_year, plan_type, status_value, member
+    )
 
     before = {"plan_type": member.plan_type, "status": member.status}
-    member.first_name = first_name.strip()
-    member.last_name = last_name.strip()
-    member.puid = credential_service.normalize_puid(puid)
+    member.first_name = first
+    member.last_name = last
+    member.puid = clean_puid
     member.netid = clean_netid
-    member.class_year = int(class_year) if class_year.strip().isdigit() else None
+    member.class_year = year
     member.plan_type = plan_type
     member.status = status_value
     member.notes = notes.strip() or None
@@ -925,6 +980,12 @@ def schedule(
     db: Session = Depends(get_db),
     user: StaffUser = Depends(require_staff),
 ):
+    return _schedule_page(request, db, user)
+
+
+def _schedule_page(
+    request: Request, db: Session, user: StaffUser, error: str | None = None
+):
     periods = list(
         db.scalars(select(MealPeriod).order_by(MealPeriod.weekday, MealPeriod.sort_order))
     )
@@ -940,31 +1001,63 @@ def schedule(
             "weekday_names": WEEKDAY_NAMES,
             "capacity": weekly_meal_capacity(db),
             "config": load_config(db),
+            "error": error,
         },
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT if error else 200,
     )
 
 
 @router.post("/schedule")
 def add_period(
+    request: Request,
     name: str = Form(...),
     weekday: int = Form(...),
     start_time: str = Form(...),
     end_time: str = Form(...),
-    counts: str = Form("on"),
+    # An unticked checkbox sends nothing at all, so the default has to be off.
+    counts: str = Form(""),
     db: Session = Depends(get_db),
     user: StaffUser = Depends(require_admin),
 ):
-    db.add(
-        MealPeriod(
-            name=name.strip(),
-            weekday=int(weekday),
-            start_time=time.fromisoformat(start_time),
-            end_time=time.fromisoformat(end_time),
-            counts_toward_allotment=counts == "on",
-            is_active=True,
-            sort_order=int(time.fromisoformat(start_time).hour),
-        )
+    clean_name = name.strip()
+    try:
+        opens = time.fromisoformat(start_time)
+        closes = time.fromisoformat(end_time)
+    except ValueError:
+        opens = closes = None
+    error = None
+    if not clean_name:
+        error = "Give the window a name."
+    elif len(clean_name) > 40:
+        error = "A window's name must be 40 characters or fewer."
+    elif weekday not in range(7):
+        error = "Choose a day."
+    elif opens is None:
+        error = "Enter an opening and a closing time."
+    elif opens == closes:
+        error = "A window cannot open and close at the same time."
+    if error:
+        return _schedule_page(request, db, user, error)
+
+    # A day holds one window of each name. A removed one is kept for the meals
+    # filed under it, so adding it back brings that same row back.
+    period = db.scalar(
+        select(MealPeriod).where(MealPeriod.weekday == weekday, MealPeriod.name == clean_name)
     )
+    if period is not None and period.is_active:
+        return _schedule_page(
+            request, db, user,
+            f"{WEEKDAY_NAMES[weekday]} already has a window called {clean_name}. "
+            "Remove it first to change its times.",
+        )
+    if period is None:
+        period = MealPeriod(name=clean_name, weekday=weekday)
+        db.add(period)
+    period.start_time = opens
+    period.end_time = closes
+    period.counts_toward_allotment = counts == "on"
+    period.is_active = True
+    period.sort_order = opens.hour
     db.commit()
     return RedirectResponse("/admin/schedule", status_code=303)
 
@@ -990,9 +1083,22 @@ def settings_page(
     db: Session = Depends(get_db),
     user: StaffUser = Depends(require_admin),
 ):
+    return _settings_page(request, db, user)
+
+
+def _settings_page(
+    request: Request,
+    db: Session,
+    user: StaffUser,
+    error: str | None = None,
+    values: dict[str, str] | None = None,
+):
     rows = list(db.scalars(select(ClubSetting).order_by(ClubSetting.key)))
     return templates.TemplateResponse(
-        request, "admin/settings.html", {"user": user, "rows": rows}
+        request,
+        "admin/settings.html",
+        {"user": user, "rows": rows, "error": error, "values": values or {}},
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT if error else 200,
     )
 
 
@@ -1003,8 +1109,15 @@ async def update_settings(
     user: StaffUser = Depends(require_admin),
 ):
     form = await request.form()
-    for key, value in form.items():
-        set_value(db, key, str(value))
+    values = {key: str(value).strip() for key, value in form.items()}
+    # Every value is checked before any is saved, so a page with one mistake
+    # changes nothing.
+    for key, value in values.items():
+        problem = check_setting(key, value)
+        if problem:
+            return _settings_page(request, db, user, problem, values)
+    for key, value in values.items():
+        set_value(db, key, value)
     audit_service.record(
         db,
         actor=f"staff:{user.username}",

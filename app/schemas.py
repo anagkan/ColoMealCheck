@@ -28,6 +28,10 @@ class ScanRequest(BaseModel):
     # unreachable, so a meal eaten at 18:05 is not recorded as 18:40. Live
     # scans send it too; the server ignores anything implausible.
     occurred_at: datetime | None = None
+    # The kiosk's clock when it sent this, beside occurred_at from the same
+    # clock. The gap between them is how long ago the meal was eaten, and that
+    # stays right on a kiosk whose clock is wrong.
+    sent_at: datetime | None = None
 
 
 class GuestRequest(BaseModel):
@@ -65,6 +69,10 @@ class GuestRequest(BaseModel):
     # while the server was unreachable, so the meal lands in the period it was
     # eaten in rather than the one it happened to sync during.
     occurred_at: datetime | None = None
+    # The kiosk's clock when it sent this, beside occurred_at from the same
+    # clock. The gap between them is how long ago the meal was eaten, and that
+    # stays right on a kiosk whose clock is wrong.
+    sent_at: datetime | None = None
     # Names this submission, and is repeated if the kiosk has to send it again
     # after losing the answer, so that a retry never records a second meal.
     request_id: str | None = Field(default=None, min_length=1, max_length=64)
@@ -91,6 +99,10 @@ class AlumniMealRequest(BaseModel):
     attach: Literal["previous", "next"] | None = None
     # As on ScanRequest, for a meal the kiosk took while it was cut off.
     occurred_at: datetime | None = None
+    # The kiosk's clock when it sent this, beside occurred_at from the same
+    # clock. The gap between them is how long ago the meal was eaten, and that
+    # stays right on a kiosk whose clock is wrong.
+    sent_at: datetime | None = None
     # As on GuestRequest.
     request_id: str | None = Field(default=None, min_length=1, max_length=64)
 

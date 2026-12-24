@@ -210,6 +210,51 @@ def count_member_meals_split(
     return int(used or 0), int(breakfasts or 0)
 
 
+def refresh_overages(
+    db: Session, member: Member, service_date: date, config: ClubConfig
+) -> None:
+    """Re-mark which of a member's meals that week are overages.
+
+    `is_overage` is decided when a meal is written, from the meals already on
+    file. A meal undone or entered late changes that count for every meal after
+    it, and the monthly overage list bills from the flag. So whenever a week
+    changes other than at its end, its flags are worked out again here, in the
+    order the meals were eaten.
+    """
+    start, end = week_bounds(service_date, config.week_start_day)
+    allotment = config.allotment_for(member.plan_type)
+    breakfast_allotment = config.breakfast_allotment_for(member.plan_type)
+    rows = db.execute(
+        select(Attendance, MealPeriod)
+        .join(MealPeriod, Attendance.meal_period_id == MealPeriod.id, isouter=True)
+        .where(
+            Attendance.member_id == member.id,
+            Attendance.kind == AttendanceKind.MEMBER.value,
+            Attendance.voided_at.is_(None),
+            Attendance.service_date >= start,
+            Attendance.service_date <= end,
+        )
+        .order_by(Attendance.service_date, Attendance.scanned_at, Attendance.id)
+    ).all()
+
+    eaten: dict[str, int] = {}
+    for row, period in rows:
+        over = False
+        if allotment is not None and (period is None or period.counts_toward_allotment):
+            # The same buckets WeeklyUsage.is_over_for judges a new meal by.
+            if breakfast_allotment is None:
+                bucket, limit = "all", allotment
+            elif is_breakfast(period):
+                bucket, limit = "breakfasts", breakfast_allotment
+            else:
+                bucket, limit = "other", allotment - breakfast_allotment
+            over = eaten.get(bucket, 0) >= limit
+            eaten[bucket] = eaten.get(bucket, 0) + 1
+        if row.is_overage != over:
+            row.is_overage = over
+    db.commit()
+
+
 def weekly_usage(
     db: Session, member: Member, service_date: date, config: ClubConfig
 ) -> WeeklyUsage:

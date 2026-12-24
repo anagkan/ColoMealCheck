@@ -12,7 +12,7 @@ import io
 import uuid
 from pathlib import Path
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.config import get_settings
 
@@ -35,9 +35,14 @@ def save_image_bytes(raw: bytes, member_id: int) -> str:
     try:
         image = Image.open(io.BytesIO(raw))
         image.load()
+    except Image.DecompressionBombError as exc:
+        raise PhotoError("That image is too large.") from exc
     except (UnidentifiedImageError, OSError) as exc:
         raise PhotoError("That file is not a readable image.") from exc
 
+    # A phone stores a portrait photo sideways with a tag saying which way up it
+    # goes. The JPEG saved below has no tags, so turn the pixels first.
+    image = ImageOps.exif_transpose(image)
     if image.mode not in ("RGB", "L"):
         image = image.convert("RGB")
     image.thumbnail((MAX_EDGE, MAX_EDGE))

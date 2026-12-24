@@ -2437,7 +2437,7 @@ async function testVisitorMealChoices(kind, direction, mode = "success") {
     posts[1].body.attach === direction &&
     calls.filter((c) => c.url === "/api/scan").length === 1);
   for (const [key, value] of Object.entries(posts[0].body)) {
-    if (key !== "occurred_at") check(`${kind}: preserves ${key}`, posts[1].body[key] === value);
+    if (key !== "occurred_at" && key !== "sent_at") check(`${kind}: preserves ${key}`, posts[1].body[key] === value);
   }
   if (mode === "quota") {
     check("guest: choosing an adjacent meal still requires a quota override",
@@ -2654,7 +2654,26 @@ async function testEntriesFromAnOlderVersionAreNamedOnce() {
   dom.window.close();
 }
 
+async function testEachAttemptSaysWhenItWasSent() {
+  let offline = true;
+  const { window, calls, dom } = boot({}, (url) =>
+    offline && url === "/api/scan" ? OFFLINE : null);
+  await tapCard(window, CARD);
+  const queued = stored(window, QUEUE_KEY)[0].body;
+  offline = false;
+  window.dispatchEvent(new window.Event("online"));
+  await settle();
+  const [first, replay] = scansIn(calls).map((c) => c.body);
+  check("every attempt carries the kiosk's clock as it was sent",
+    Boolean(first.sent_at) && Boolean(replay.sent_at));
+  check("the replay keeps the time it was eaten",
+    replay.occurred_at === first.occurred_at, JSON.stringify(replay));
+  check("the send time is never stored in the queue", !("sent_at" in queued));
+  dom.window.close();
+}
+
 await Promise.all([
+  testEachAttemptSaysWhenItWasSent(),
   testAMealTakenDuringASyncIsNotLost(),
   testOneBrokenEntryDoesNotHoldUpTheRest(),
   testAHungServerIsTreatedAsAnOutage(),

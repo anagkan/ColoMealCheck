@@ -6,7 +6,7 @@ dining room on the club LAN and a queue at dinner is no place for a login.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import or_, select
@@ -143,7 +143,7 @@ def scan(
     if payload.force:
         actor = authorize_privileged_action(payload.staff_pin, user, "force a second meal")
 
-    moment, stale = _trusted_moment(payload.occurred_at)
+    moment, stale = _trusted_moment(payload.occurred_at, payload.sent_at)
     result = process_scan(
         db,
         value=payload.value,
@@ -169,13 +169,21 @@ def scan(
 MAX_REPLAY_AGE_SECONDS = 24 * 60 * 60
 
 
-def _trusted_moment(occurred_at: datetime | None) -> tuple[datetime | None, bool]:
-    """Decide whether to believe the kiosk's clock.
+def _trusted_moment(
+    occurred_at: datetime | None, sent_at: datetime | None = None
+) -> tuple[datetime | None, bool]:
+    """Decide when a meal was eaten, without trusting the kiosk's clock.
 
     Returns the moment to record against — None meaning "use server time" — and
     whether a time the kiosk did claim was thrown away. The caller needs that
     second value: substituting server time silently is what let a scan replayed
     days late land in the wrong meal week with nothing to show for it.
+
+    With `sent_at`, both times come from the kiosk's clock, so the gap between
+    them is how long the meal waited to be sent even when that clock is hours
+    wrong. The meal is placed that long before now, by the server's clock. A
+    live tap waited no time and lands on now. Without `sent_at` (a kiosk not yet
+    reloaded since this changed), the claimed time is used as before.
 
     A scan with no claimed time at all is not stale, just ordinary: the kiosk is
     online and the server's own clock is the right answer.
@@ -185,6 +193,13 @@ def _trusted_moment(occurred_at: datetime | None) -> tuple[datetime | None, bool
     if occurred_at.tzinfo is None:
         occurred_at = occurred_at.replace(tzinfo=timezone.utc)
     now = datetime.now(timezone.utc)
+    if sent_at is not None:
+        if sent_at.tzinfo is None:
+            sent_at = sent_at.replace(tzinfo=timezone.utc)
+        waited = (sent_at - occurred_at).total_seconds()
+        if waited < -60 or waited > MAX_REPLAY_AGE_SECONDS:
+            return None, True
+        return now - timedelta(seconds=max(0.0, waited)), False
     age = (now - occurred_at).total_seconds()
     if age < -60 or age > MAX_REPLAY_AGE_SECONDS:
         return None, True  # fall back to server time, and say so
@@ -266,7 +281,7 @@ def guest(
             payload.staff_pin, user, "override the guest meal quota"
         )
 
-    moment, stale = _trusted_moment(payload.occurred_at)
+    moment, stale = _trusted_moment(payload.occurred_at, payload.sent_at)
     result = record_guest(
         db,
         host=host,
@@ -373,7 +388,7 @@ def alumni_meal(
             status.HTTP_422_UNPROCESSABLE_CONTENT, netid_service.NETID_FORMAT_HINT
         )
 
-    moment, stale = _trusted_moment(payload.occurred_at)
+    moment, stale = _trusted_moment(payload.occurred_at, payload.sent_at)
     result = record_alumni_meal(
         db,
         first_name=first,

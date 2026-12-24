@@ -257,10 +257,14 @@
   }
 
   async function send(path, body, signal) {
+    // Stamped on each attempt and never stored, so a queued meal keeps the
+    // time it was eaten and the server can tell how long it waited. See
+    // _trusted_moment in routers/api_scan.py.
+    const sent = body && body.occurred_at ? { ...body, sent_at: new Date().toISOString() } : body;
     const response = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify(sent),
       signal: signal,
     });
     if (!response.ok) {
