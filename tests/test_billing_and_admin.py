@@ -20,7 +20,7 @@ from app.models import (
 from app.services import photos, reports
 from app.services.club_settings import load_config
 from app.services.scan import ScanOutcome, process_scan, void_attendance
-from tests.conftest import eastern
+from tests.conftest import eastern, wall_clock
 from tests.test_api import admin_user, client, member, signed_in, wide_service  # noqa: F401
 
 # Monday to Thursday of one meal week: breakfast, lunch and dinner each day.
@@ -47,7 +47,7 @@ def overage_times(db, member):
         )
         .all()
     )
-    return sorted(row.scanned_at.replace(tzinfo=None) for row in rows)
+    return sorted(wall_clock(row.scanned_at) for row in rows)
 
 
 @pytest.fixture
@@ -74,7 +74,7 @@ class TestOverageFlags:
 
         assert result.outcome == ScanOutcome.CHECKED_IN
         assert not result.attendance.is_overage
-        assert overage_times(db, nine_plan) == [WEEK[11].replace(tzinfo=None)]
+        assert overage_times(db, nine_plan) == [wall_clock(WEEK[11])]
 
     def test_a_week_with_nothing_changed_keeps_its_flags(self, db, nine_plan):
         results = [eat(db, nine_plan, moment) for moment in WEEK[:11]]
