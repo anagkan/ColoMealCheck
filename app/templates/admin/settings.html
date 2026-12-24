@@ -9,6 +9,8 @@
   </div>
 </header>
 
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+
 <form method="post" action="/admin/settings" class="card">
   <table class="grid">
     <thead><tr><th>Setting</th><th>Value</th><th>What it does</th></tr></thead>
@@ -16,7 +18,7 @@
       {% for row in rows %}
       <tr>
         <td class="num">{{ row.key }}</td>
-        <td><input name="{{ row.key }}" value="{{ row.value }}" size="8"></td>
+        <td><input name="{{ row.key }}" value="{{ values.get(row.key, row.value) }}" size="8"></td>
         <td class="muted">{{ row.description }}</td>
       </tr>
       {% endfor %}

@@ -9,6 +9,8 @@
   </div>
 </header>
 
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+
 <p class="notice {% if capacity != config.plan_19_meals %}alert{% endif %}">
   This schedule serves <strong>{{ capacity }}</strong> meals per week.
   {% if capacity == config.plan_19_meals %}

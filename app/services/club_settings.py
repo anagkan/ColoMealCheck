@@ -30,6 +30,36 @@ DEFAULTS: dict[str, tuple[str, str]] = {
     "undo_window_seconds": ("60", "How long after a check-in the kiosk offers Undo."),
 }
 
+# The values each setting may take. load_config falls back to the default for
+# anything it cannot read, so without these a typo was saved, shown back on the
+# Settings page, and quietly ignored.
+LIMITS: dict[str, tuple[int, int]] = {
+    "week_start_day": (0, 6),
+    "guest_meals_per_month": (0, 31),
+    "plan_19_meals": (0, 50),
+    "plan_14_meals": (0, 50),
+    "plan_rca_paa_meals": (0, 50),
+    "plan_sophomore_breakfasts": (0, 50),
+    "plan_sophomore_other_meals": (0, 50),
+    "plan_sophomore_guest_meals": (0, 31),
+    "result_screen_seconds": (1, 300),
+    "undo_window_seconds": (0, 3600),
+}
+
+
+def check_setting(key: str, value: str) -> str | None:
+    """Why `value` cannot be saved as `key`, or None if it can."""
+    if key not in LIMITS:
+        return f"{key} is not a setting."
+    low, high = LIMITS[key]
+    try:
+        number = int(value)
+    except ValueError:
+        number = None
+    if number is None or not low <= number <= high:
+        return f"{key} must be a whole number from {low} to {high}."
+    return None
+
 
 @dataclass(frozen=True)
 class ClubConfig:

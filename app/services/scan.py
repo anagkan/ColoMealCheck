@@ -28,7 +28,7 @@ from app.models import (
     Member,
 )
 from app.services import credentials as credential_service
-from app.services.allotment import WeeklyUsage, weekly_usage
+from app.services.allotment import WeeklyUsage, refresh_overages, weekly_usage
 from app.services.alumni import normalize_email, normalize_phone
 from app.services.audit import record as audit
 from app.services.club_settings import ClubConfig, load_config
@@ -276,7 +276,11 @@ def process_scan(
             message=f"Already checked in for {period.name}.",
         )
 
+    # A meal entered late, or replayed after a later one, can move which of the
+    # week's meals are past the plan, this one included.
+    refresh_overages(db, member, service_date, config)
     db.refresh(attendance)
+    is_overage = attendance.is_overage
 
     # Recompute so the kiosk shows the count *including* the meal just eaten.
     weekly_after = weekly_usage(db, member, service_date, config)
@@ -616,6 +620,10 @@ def void_attendance(db: Session, attendance: Attendance, actor: str = "kiosk") -
     """
     attendance.voided_at = datetime.now(timezone.utc)
     db.commit()
+    # Undoing a meal moves every later meal that week one place back, so one
+    # of them may no longer be over the plan.
+    if attendance.kind == AttendanceKind.MEMBER.value and attendance.member is not None:
+        refresh_overages(db, attendance.member, attendance.service_date, load_config(db))
     audit(
         db,
         actor=actor,
