@@ -5,7 +5,7 @@ import pytest
 
 from app.models import Attendance, AuditLog, MealPeriod
 from app.services.scan import ScanOutcome, record_alumni_meal, record_guest
-from tests.conftest import eastern
+from tests.conftest import eastern, wall_clock
 
 
 @pytest.fixture(params=["guest", "alumni"])
@@ -34,7 +34,7 @@ def test_choice_records_and_audits_the_selected_meal(db, record_meal, direction,
     assert result.ok
     assert result.period.name == name
     assert result.attendance.service_date == date(2026, 1, 5)
-    assert result.attendance.scanned_at.replace(tzinfo=None) == moment.replace(tzinfo=None)
+    assert wall_clock(result.attendance.scanned_at) == wall_clock(moment)
     assert result.attendance.override_by is None
     assert name in result.warnings[0]
     audit = db.query(AuditLog).filter_by(action="attendance.outside_service").one()

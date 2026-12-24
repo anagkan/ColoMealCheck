@@ -10,7 +10,7 @@ from app.services.club_settings import load_config, set_value
 from app.services.guests import guest_usage
 from app.services.periods import periods_for_day
 from app.services.scan import void_attendance
-from tests.conftest import eastern
+from tests.conftest import eastern, wall_clock
 from tests.helpers import grant_meals, guest_rows
 from tests.test_api import admin_user, client, signed_in  # noqa: F401
 
@@ -41,7 +41,7 @@ def test_admin_registers_each_kind_in_selected_day_and_reports(signed_in, db, va
     assert row.kind == kind
     assert row.service_date == date(2026, 1, 5)
     assert row.meal_period_id == int(values["meal_period_id"])
-    assert row.scanned_at.replace(tzinfo=None) == eastern(2026, 1, 5, 8).replace(tzinfo=None)
+    assert wall_clock(row.scanned_at) == wall_clock(eastern(2026, 1, 5, 8))
     assert row.entry_method == "admin"
     assert row.override_by is None
     assert row.created_at.date() > row.service_date

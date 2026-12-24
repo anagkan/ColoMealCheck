@@ -49,8 +49,51 @@ jobs:
           # tests that cover focus routing.
           REQUIRE_DOM_TESTS: "1"
 
+  # The same suite against Postgres, which is what production runs. SQLite above
+  # keeps the fast local loop; this catches what only the real engine does
+  # (timezones, constraint behaviour) and checks the migrations themselves.
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # The image docker-compose.yml deploys.
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: colomeal_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d colomeal_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://test:test@localhost:5432/colomeal_test
+      TEST_DATABASE_URL: postgresql+psycopg://test:test@localhost:5432/colomeal_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - run: pip install -r requirements-dev.txt
+
+      # Production builds its schema from the migrations, not from the models,
+      # so build it that way here, then fail if the two have drifted apart.
+      - run: alembic upgrade head
+      - run: alembic check
+
+      # The tests run on the schema the migrations just built. The DOM tests are
+      # left to the job above: they do not depend on the database engine.
+      - run: pytest
+
   publish:
-    needs: test
+    needs: [test, test-postgres]
     # Everything on main that is not a pull request: merges, and hand-triggered
     # runs. Gating on `push` alone would accept the merge but refuse the manual
     # rerun, which is the case the button exists for.
