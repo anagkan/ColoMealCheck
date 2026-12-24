@@ -435,9 +435,27 @@ def by_status(rows: list[MemberStats]) -> list[GroupStats]:
     return group_stats(rows, lambda r: (r.member.status, r.member.status))
 
 
+# A cell starting with one of these is run as a formula by Excel, Sheets and
+# LibreOffice. Guest and alumni names are typed at the kiosk without signing in,
+# so a "name" like =HYPERLINK(...) would otherwise run on the office computer
+# that opens the export.
+_FORMULA_TRIGGERS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _safe_cell(value):
+    """Prefix text that a spreadsheet would read as a formula with a quote.
+
+    Only strings are touched: numbers and dates are written by the code, never
+    typed by a visitor, and a negative count must stay a number.
+    """
+    if isinstance(value, str) and value.lstrip(" ").startswith(_FORMULA_TRIGGERS):
+        return "'" + value
+    return value
+
+
 def to_csv(header: list[str], rows: list[list]) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(header)
-    writer.writerows(rows)
+    writer.writerows([_safe_cell(value) for value in row] for row in rows)
     return buffer.getvalue()
