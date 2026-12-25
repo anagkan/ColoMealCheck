@@ -34,7 +34,7 @@ from app.services import photos as photo_service
 from app.services import reports
 from app.services import roster_import
 from app.services.club_settings import check_setting, load_config, set_value
-from app.services.allotment import weekly_usage
+from app.services.allotment import apply_plan_change, members_eating_in_week, weekly_usage
 from app.services.guests import guest_usage
 from app.services.periods import (
     month_bounds,
@@ -48,6 +48,16 @@ from app.templating import templates
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+# Settings that decide which meals are overages. Changing any of them re-marks
+# this week's flags; see update_settings.
+ALLOTMENT_SETTINGS = (
+    "week_start_day",
+    "plan_19_meals",
+    "plan_14_meals",
+    "plan_rca_paa_meals",
+    "plan_sophomore_breakfasts",
+    "plan_sophomore_other_meals",
+)
 ACCOUNT_NOTICES = {
     "created": "Account created.",
     "updated": "Account updated.",
@@ -776,6 +786,12 @@ async def import_preview(
         return _import_page(request, user, plan=parsed, csv_text=text, filename=name)
 
     result = roster_import.apply(db, parsed)
+    flags_changed = apply_plan_change(
+        db,
+        [db.get(Member, member_id) for member_id in result.plan_changed],
+        _today(db),
+        load_config(db),
+    )
     audit_service.record(
         db,
         actor=f"staff:{user.username}",
@@ -787,6 +803,8 @@ async def import_preview(
             "unchanged": result.unchanged,
             "skipped": result.skipped,
             "member_ids": result.created + result.updated,
+            "plan_changed": result.plan_changed,
+            "overage_flags_changed": flags_changed,
         },
     )
     return _import_page(request, user, result=result, plan=parsed)
@@ -902,6 +920,11 @@ def update_member(
 
     after = {"plan_type": member.plan_type, "status": member.status}
     if before != after:
+        detail = {"before": before, "after": after}
+        if before["plan_type"] != after["plan_type"]:
+            detail["overage_flags_changed"] = apply_plan_change(
+                db, [member], _today(db), load_config(db)
+            )
         # Plan and status changes affect what members are entitled to, so they
         # get their own audit entry rather than a generic "edited".
         audit_service.record(
@@ -910,7 +933,7 @@ def update_member(
             action="member.entitlement_changed",
             entity_type="member",
             entity_id=member.id,
-            detail={"before": before, "after": after},
+            detail=detail,
         )
     return RedirectResponse(f"/admin/members/{member_id}", status_code=303)
 
@@ -1116,13 +1139,24 @@ async def update_settings(
         problem = check_setting(key, value)
         if problem:
             return _settings_page(request, db, user, problem, values)
+    before = load_config(db)
     for key, value in values.items():
         set_value(db, key, value)
+    after = load_config(db)
+
+    detail = dict(form)
+    if any(getattr(before, key) != getattr(after, key) for key in ALLOTMENT_SETTINGS):
+        # Everyone who has eaten this week may have crossed, or uncrossed, the
+        # new line. A changed week_start_day also moves where this week begins.
+        today = _today(db)
+        detail["overage_flags_changed"] = apply_plan_change(
+            db, members_eating_in_week(db, today, after), today, after
+        )
     audit_service.record(
         db,
         actor=f"staff:{user.username}",
         action="settings.updated",
-        detail=dict(form),
+        detail=detail,
     )
     return RedirectResponse("/admin/settings", status_code=303)
 
