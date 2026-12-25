@@ -159,6 +159,8 @@ class ImportPlan:
 class ImportResult:
     created: list[int] = field(default_factory=list)
     updated: list[int] = field(default_factory=list)
+    # Updated members whose meal plan changed, so their overages can be re-marked.
+    plan_changed: list[int] = field(default_factory=list)
     unchanged: int = 0
     skipped: int = 0
 
@@ -441,9 +443,12 @@ def apply(db: Session, import_plan: ImportPlan) -> ImportResult:
         if member is None:  # pragma: no cover - deleted between preview and apply
             result.skipped += 1
             continue
+        old_plan = member.plan_type
         for key, value in row.values.items():
             setattr(member, key, value)
         result.updated.append(member.id)
+        if member.plan_type != old_plan:
+            result.plan_changed.append(member.id)
 
     db.commit()
     return result
