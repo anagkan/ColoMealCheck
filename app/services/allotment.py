@@ -14,6 +14,7 @@ just be a second way to get it wrong.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 
@@ -212,7 +213,7 @@ def count_member_meals_split(
 
 def refresh_overages(
     db: Session, member: Member, service_date: date, config: ClubConfig
-) -> None:
+) -> int:
     """Re-mark which of a member's meals that week are overages.
 
     `is_overage` is decided when a meal is written, from the meals already on
@@ -220,6 +221,8 @@ def refresh_overages(
     it, and the monthly overage list bills from the flag. So whenever a week
     changes other than at its end, its flags are worked out again here, in the
     order the meals were eaten.
+
+    Returns how many flags changed.
     """
     start, end = week_bounds(service_date, config.week_start_day)
     allotment = config.allotment_for(member.plan_type)
@@ -237,6 +240,7 @@ def refresh_overages(
         .order_by(Attendance.service_date, Attendance.scanned_at, Attendance.id)
     ).all()
 
+    changed = 0
     eaten: dict[str, int] = {}
     for row, period in rows:
         over = False
@@ -252,7 +256,38 @@ def refresh_overages(
             eaten[bucket] = eaten.get(bucket, 0) + 1
         if row.is_overage != over:
             row.is_overage = over
+            changed += 1
     db.commit()
+    return changed
+
+
+def apply_plan_change(
+    db: Session, members: Iterable[Member], today: date, config: ClubConfig
+) -> int:
+    """Re-mark overages after a plan or allotment changes.
+
+    A change applies to the whole meal week it is made in, so a member moved
+    from 14 to 19 meals on Thursday is not billed for Monday's 15th meal. Earlier
+    weeks keep their flags: those months may already have been billed under the
+    plan the member had then.
+
+    Returns how many flags changed.
+    """
+    return sum(refresh_overages(db, member, today, config) for member in members)
+
+
+def members_eating_in_week(
+    db: Session, day: date, config: ClubConfig
+) -> list[Member]:
+    """Members with a meal of their own in the meal week containing `day`."""
+    start, end = week_bounds(day, config.week_start_day)
+    eaten = select(Attendance.member_id).where(
+        Attendance.kind == AttendanceKind.MEMBER.value,
+        Attendance.voided_at.is_(None),
+        Attendance.service_date >= start,
+        Attendance.service_date <= end,
+    )
+    return list(db.scalars(select(Member).where(Member.id.in_(eaten))))
 
 
 def weekly_usage(
